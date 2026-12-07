@@ -35,6 +35,10 @@ can be passed via `--config preset.json`. In the browser the same API lives at `
     device to the back wall. A picture or video can hang on the wall (`window.mockup.loadWall(url)`,
     "Wall picture / video…" in the panel), imageWidth wide and moved up by imageY. With
     `transparent` the backdrop is left out.
+  - scene.hdri: '' (the built-in room) or 'studio': a photo studio with softboxes as the light
+    and the reflections on the device (`public/hdri/studio.hdr`, "Monochrome Studio 02" from
+    Poly Haven, CC0). In the panel: Skybox → Lighting → Light from.
+  - scene.stage.shade: how dark the stage's side facing the camera is (its top stays white).
   - scene.shadow: strength, softness, azimuth, elevation. Soft shadows of the device on the
     stage and of both on the studio floor and wall; azimuth / elevation aim the shadow light.
 - anim: enabled, duration, loop, keys [{ t, state }]
@@ -60,7 +64,7 @@ the other aspects work too), `width` 1080. Needs `ffmpeg` and Chrome.
   "out": "~/Downloads/reel.mp4", "aspect": "1:1", "width": 1080, "fps": 30,
   "device": "proxdr",
   "source": "~/Downloads/recording.mov",
-  "state": { "scene": { "studio": { "color": "#eeed2e", "glow": 0.5 } } },
+  "state": { "scene": { "studio": { "color": "#d2dfe6" } } },
   "wall": { "video": "bg.mp4", "in": 0 },
   "shots": [
     { "preset": "hero-low-plinth", "duration": 3.6, "screen": { "in": 0.6, "out": 4.2 },

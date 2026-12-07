@@ -3,6 +3,7 @@ import { initCases } from './cases.js';
 import { initAnim } from './anim.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { Pane } from 'tweakpane';
 import { DEVICES } from './devices.js';
 import { BlurPass, MAX_SAMPLES } from './blur.js';
@@ -29,6 +30,9 @@ const DEFAULTS = {
     bgTop: '#f2f2f3', bgBottom: '#c9cacf', transparent: false, meshOn: false, mesh: ['#7c5cff', '#ff7a59', '#f1f1f2', '#d9d9dc'], meshReflect: 1.5,
     meshPos: [0.72, 0.38, 0.22, 0.82],
     photoOn: false, photoReflect: 1, envIntensity: 1, envRotation: 0,
+    // hdri: '' = the built-in room, 'studio' = a photo studio with softboxes (public/hdri/studio.hdr)
+    // as the light and the reflections on the device
+    hdri: '',
     // light gradient: soft coloured lights around the device, independent of the background.
     // x 0..1 = around (0.5 in front of the screen), y 0..1 = top..bottom, size, power
     light: { on: false, strength: 1, points: [
@@ -38,13 +42,13 @@ const DEFAULTS = {
     keyLight: 1.2, exposure: 1, tone: 'None', grain: 1.5,
     // stage: what the device stands on. plinth = a box pedestal, shelf = a long slab fixed to
     // the back wall (height = its thickness). The device snaps onto the top surface.
-    stage: { type: 'none', width: 1.15, depth: 0.75, height: 1.4, offsetZ: 0, color: '#f3f3f1' },
+    stage: { type: 'none', width: 1.15, depth: 0.75, height: 1.4, offsetZ: 0, color: '#f7fbff', shade: 0.62 },
     // studio: a seamless backdrop (floor curving up into a back wall) in one colour with a
     // soft light gradient. wall = distance from the device to the back wall; wallImage puts
     // a picture or video (loadWall) on the wall, imageWidth wide, shifted up by imageY
-    studio: { on: false, color: '#dde1e5', glow: 1, wall: 2.4, wallImage: false, imageWidth: 9, imageY: 0 },
+    studio: { on: false, color: '#d2dfe6', glow: 1, wall: 2.4, wallImage: false, imageWidth: 9, imageY: 0 },
     // soft shadows of the device on the stage and of both on the studio floor and wall
-    shadow: { strength: 0.42, softness: 1, azimuth: -18, elevation: 62 },
+    shadow: { strength: 0.24, softness: 1.2, azimuth: -10, elevation: 80 },
   },
   screen: { fit: 'cover', align: 'center', flipX: false, flipY: false, rotate: 0, brightness: 1, blur: 0 },
   export: { width: 2400, supersample: 2 },
@@ -78,15 +82,33 @@ function softDisc() {
   g.fillStyle = r; g.fillRect(0, 0, 128, 128);
   return (discTex = new THREE.CanvasTexture(c));
 }
+const hdris = {}; // name → texture, or a promise while loading
+let hdriPending = 0;
+function loadHdri(name) {
+  const h = hdris[name];
+  if (h?.isTexture) return h;
+  if (!h) {
+    hdriPending++;
+    hdris[name] = new RGBELoader().loadAsync(`/hdri/${name}.hdr`).then((t) => { hdris[name] = t; }, (e) => { console.warn('no hdri', name, e); hdris[name] = false; })
+      .finally(() => { hdriPending--; envKey = ''; applyAll(); });
+  }
+  return null;
+}
 function buildEnv() {
   const usePhoto = S.scene.photoOn && photoTex;
   const k = (S.scene.meshOn ? S.scene.mesh.join() + S.scene.meshReflect : usePhoto ? '' : S.scene.bgTop + S.scene.bgBottom + S.scene.meshReflect) + (usePhoto ? photoId + ':' + S.scene.photoReflect : '');
   const L = S.scene.light;
-  const kk = k + (L?.on ? JSON.stringify(L) : '');
+  const hdr = S.scene.hdri ? loadHdri(S.scene.hdri) : null; // null while it loads: the room for now
+  const kk = k + (L?.on ? JSON.stringify(L) : '') + (hdr ? 'hdri:' + S.scene.hdri : '');
   if (envTex && kk === envKey) return;
   envKey = kk;
-  const room = new RoomEnvironment();
-  if (S.scene.meshOn) {
+  let room;
+  if (hdr) {
+    // the studio photo on a big sphere around the device, cooled a little (the photo is warm)
+    room = new THREE.Scene();
+    room.add(new THREE.Mesh(new THREE.SphereGeometry(12, 48, 24), new THREE.MeshBasicMaterial({ map: hdr, color: new THREE.Color(0.9, 0.97, 1.06), side: THREE.BackSide, toneMapped: false })));
+  } else room = new RoomEnvironment();
+  if (S.scene.meshOn && !hdr) {
     // brand-coloured emissive panels around the room: they show up as reflections on glass/metal
     const spots = [[-4.2, 3, 0, Math.PI / 2], [4.2, 3, 0, -Math.PI / 2], [0, 3, -4.2, 0], [0, 6.2, 0, 0, true]];
     S.scene.mesh.slice(0, 4).forEach((hex, i) => {
@@ -98,14 +120,14 @@ function buildEnv() {
       room.add(pl);
     });
   }
-  if (!S.scene.meshOn && !usePhoto && S.scene.meshReflect > 0) {
+  if (!S.scene.meshOn && !usePhoto && !hdr && S.scene.meshReflect > 0) {
     // plain gradient: its top and bottom colours as a soft ceiling and floor
     for (const [hex, y, rx] of [[S.scene.bgTop, 6.2, Math.PI / 2], [S.scene.bgBottom, -2, -Math.PI / 2]]) {
       const pl = new THREE.Mesh(new THREE.PlaneGeometry(9, 9), new THREE.MeshBasicMaterial({ color: new THREE.Color(hex).multiplyScalar(S.scene.meshReflect * 0.5), side: THREE.DoubleSide, toneMapped: false }));
       pl.position.y = y; pl.rotation.x = rx; room.add(pl);
     }
   }
-  if (usePhoto) {
+  if (usePhoto && !hdr) {
     // the photo on big panels around the device, so it shows up in glass and aluminium
     const mat = new THREE.MeshBasicMaterial({ map: photoTex, color: new THREE.Color(1, 1, 1).multiplyScalar(S.scene.photoReflect), side: THREE.DoubleSide, toneMapped: false });
     for (const [x, y, z, ry] of [[0, 2.5, -5, 0], [-5, 2.5, 0, Math.PI / 2], [5, 2.5, 0, -Math.PI / 2], [0, 2.5, 5, Math.PI]]) {
@@ -380,7 +402,6 @@ shadowLight.shadow.mapSize.set(2048, 2048);
 shadowLight.shadow.bias = -0.0004;
 Object.assign(shadowLight.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, near: 0.5, far: 40 });
 scene.add(shadowLight, shadowLight.target);
-const STAGE_ALBEDO = 0.6; // the room light is bright: a white stage at full albedo burns out
 let deviceBase = null; // where the device touches the ground: { y, x, z, w, d }
 let stageKey = '';
 let wallTex = null, wallAspect = 16 / 9, wallVideo = null, wallMat = null;
@@ -420,8 +441,8 @@ function cycMaterial(sd, vFloor, vWall, vGlow, vTop) {
   return new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
     uniforms: {
-      cFloor: { value: mixLin(sd.color, '#ffffff', 0.5 * sd.glow) }, cLow: { value: mixLin(sd.color, '#ffffff', 0.14 * sd.glow) }, cHigh: { value: mixLin(sd.color, '#000000', 0.15 * sd.glow) },
-      vv: { value: new THREE.Vector4(vFloor, vWall, vGlow, vTop) }, glow: { value: Math.min(1, 0.3 * sd.glow) },
+      cFloor: { value: mixLin(sd.color, '#ffffff', 0.75 * sd.glow) }, cLow: { value: mixLin(sd.color, '#ffffff', 0.55 * sd.glow) }, cHigh: { value: mixLin(sd.color, '#000000', 0.12 * sd.glow) },
+      vv: { value: new THREE.Vector4(vFloor, vWall, vGlow, vTop) }, glow: { value: Math.min(1, 0.12 * sd.glow) },
     },
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `varying vec2 vUv; uniform vec3 cFloor, cLow, cHigh; uniform vec4 vv; uniform float glow;
@@ -444,7 +465,7 @@ function applyStage() {
   stageKey = k;
   for (const o of [...stageGroup.children]) {
     stageGroup.remove(o); o.geometry?.dispose();
-    if (o.material && o.material !== wallMat) o.material.dispose();
+    for (const m of [o.material].flat()) if (m && m !== wallMat) m.dispose();
   }
   const on = (st.type !== 'none' || studioOn) && !!deviceBase;
   shadowLight.castShadow = on && sh.strength > 0;
@@ -455,7 +476,12 @@ function applyStage() {
   const shadowMat = () => new THREE.ShadowMaterial({ color: 0x000000, opacity: Math.min(1, sh.strength), transparent: true, depthWrite: false });
   let floorY = top, backZ = null;
   if (st.type !== 'none') {
-    const box = new THREE.Mesh(new THREE.BoxGeometry(st.width, st.height, st.depth), new THREE.MeshStandardMaterial({ color: new THREE.Color(st.color).multiplyScalar(STAGE_ALBEDO), roughness: 0.95, metalness: 0 }));
+    // Painted, not lit: under a big soft top light the top of a white block is white and its
+    // sides fall into a cooler grey. shade = how dark the side facing the camera is; the side
+    // towards the key light (left) stays light. Faces: +x, -x, +y, -y, +z, -z.
+    const c = new THREE.Color(st.color), sh0 = st.shade ?? 0.62, cool = new THREE.Color(0.9, 0.965, 1);
+    const face = (k) => new THREE.MeshBasicMaterial({ color: k >= 1 ? c.clone() : c.clone().multiply(cool).multiplyScalar(k / 0.965), toneMapped: false });
+    const box = new THREE.Mesh(new THREE.BoxGeometry(st.width, st.height, st.depth), [face((1 + sh0) / 2), face(1), face(1), face(sh0 * 0.7), face(sh0), face(sh0)]);
     box.position.set(b.x, top - st.height / 2, cz);
     box.castShadow = true;
     stageGroup.add(box);
@@ -493,7 +519,7 @@ function applyStage() {
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geo.setIndex(idx); geo.computeVertexNormals();
   const vOf = (y) => (len[len.length - 2] + (y - floorY - R)) / total; // v of a height on the wall
-  const cyc = new THREE.Mesh(geo, cycMaterial(sd, len[1] / total, len[len.length - 2] / total, vOf(orbitTarget.y + 0.2), vOf(orbitTarget.y + 5)));
+  const cyc = new THREE.Mesh(geo, cycMaterial(sd, len[1] / total, len[len.length - 2] / total, vOf(orbitTarget.y + 0.2), vOf(orbitTarget.y + 2.4)));
   cyc.frustumCulled = false;
   stageGroup.add(cyc);
   const cycShadow = new THREE.Mesh(geo.clone(), shadowMat());
@@ -810,6 +836,7 @@ const stageDims = [
   fStage.addBinding(S.scene.stage, 'height', { label: 'Height', min: 0.02, max: 4, step: 0.01 }),
   fStage.addBinding(S.scene.stage, 'offsetZ', { label: 'Shift back/front', min: -1, max: 1, step: 0.005 }),
   fStage.addBinding(S.scene.stage, 'color', { label: 'Colour', view: 'color' }),
+  fStage.addBinding(S.scene.stage, 'shade', { label: 'Side shade', min: 0.2, max: 1, step: 0.01 }),
 ];
 const fShadow = fStage.addFolder({ title: 'Shadows' });
 fShadow.addBinding(S.scene.shadow, 'strength', { label: 'Strength', min: 0, max: 1, step: 0.01 });
@@ -886,6 +913,7 @@ const wallCtl = [
 
 const fLit = sky.addFolder({ title: 'Lighting' });
 fLit.addBinding(skyUI, 'reflect', { label: 'Background glow', min: 0, max: 8, step: 0.05 });
+fLit.addBinding(S.scene, 'hdri', { label: 'Light from', options: { 'Built-in room': '', 'Photo studio (HDRI)': 'studio' } });
 fLit.addBinding(S.scene, 'envRotation', { label: 'Rotate', min: -180, max: 180, step: 1 });
 fLit.addBinding(S.scene.light, 'on', { label: 'Light gradient' });
 const litStrength = fLit.addBinding(S.scene.light, 'strength', { label: 'Strength', min: 0, max: 4, step: 0.01 });
@@ -1153,7 +1181,7 @@ window.mockup = {
   placeObject: (o) => { const r = placeObject(o); quietRefresh(); return r; },
   screenAspect: () => screenAspect,
   // resolves once the requested device is loaded (use after setState with a new device)
-  settled: async () => { while (loading || loadedDevice !== S.device) await new Promise((r) => setTimeout(r, 30)); applyAll(); },
+  settled: async () => { applyAll(); while (loading || loadedDevice !== S.device || hdriPending) await new Promise((r) => setTimeout(r, 30)); applyAll(); },
   devices: () => Object.fromEntries(Object.entries(DEVICES).map(([k, v]) => [k, v.label])),
   ready: null,
   async tryDevice(id, screen, rotation) {
