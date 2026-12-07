@@ -4,38 +4,78 @@
   "width": 1080,
   "fps": 30,
   "device": "proxdr",
-  "source": "~/Downloads/Screen Recording 2026-12-07 at 12.28.29.mov",
   "state": {
-    "scene": { "grain": 1 }
+    "scene": {
+      "grain": 1
+    }
   },
   "shots": [
     {
       "preset": "hero-low-plinth",
       "duration": 3.6,
-      "screen": { "in": 0.6, "out": 4.2 },
+      "screen": {
+        "video": "~/Downloads/Home.mov",
+        "in": 1.8,
+        "out": 5.4
+      },
       "powerOn": 1.3,
-      "from": { "azimuth": 34, "distance": 0.88, "panY": 0.04 },
-      "to": { "azimuth": 29, "distance": 0.78, "panY": 0.04 },
-      "transition": { "type": "crossfade", "duration": 0.5 }
+      "from": {
+        "azimuth": 34,
+        "distance": 0.88,
+        "panY": 0.04
+      },
+      "to": {
+        "azimuth": 29,
+        "distance": 0.78,
+        "panY": 0.04
+      },
+      "transition": {
+        "type": "crossfade",
+        "duration": 0.5
+      }
     },
     {
       "preset": "front-shelf",
       "duration": 3.2,
-      "screen": { "in": 5.4, "out": 8.6 },
-      "transition": { "type": "crossfade", "duration": 0.5 }
+      "screen": {
+        "video": "~/Downloads/Screen Recording 2026-12-07 at 14.24.09.mov",
+        "in": 4.6,
+        "out": 7.8
+      },
+      "transition": {
+        "type": "crossfade",
+        "duration": 0.5
+      }
     },
     {
       "preset": "three-quarter-plinth",
       "duration": 3.2,
-      "screen": { "in": 10.6, "out": 13.8 },
-      "transition": { "type": "crossfade", "duration": 0.5 }
+      "screen": {
+        "video": "~/Downloads/Screen Recording 2026-12-07 at 14.26.01.mov",
+        "in": 0.9,
+        "out": 4.1
+      },
+      "transition": {
+        "type": "crossfade",
+        "duration": 0.5
+      }
     },
     {
       "preset": "front-shelf",
       "duration": 3.5,
-      "screen": { "in": 14.6, "out": 18.1 },
-      "from": { "azimuth": -10, "distance": 3.15 },
-      "to": { "azimuth": -6, "distance": 2.85 }
+      "screen": {
+        "video": "~/Downloads/Screen Recording 2026-12-07 at 14.25.25.mov",
+        "in": 3.4,
+        "out": 6.9
+      },
+      "from": {
+        "azimuth": -10,
+        "distance": 3.15
+      },
+      "to": {
+        "azimuth": -6,
+        "distance": 2.85
+      }
     }
   ]
 }
