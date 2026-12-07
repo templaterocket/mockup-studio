@@ -14,6 +14,8 @@
       "duration": 3.6,
       "screen": { "in": 0.6, "out": 4.2 },
       "powerOn": 1.3,
+      "from": { "distance": 0.88, "panY": 0.04 },
+      "to": { "distance": 0.78, "panY": 0.04 },
       "transition": { "type": "crossfade", "duration": 0.5 }
     },
     {
