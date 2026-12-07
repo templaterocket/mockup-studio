@@ -48,7 +48,12 @@ const DEFAULTS = {
     // a picture or video (loadWall) on the wall, imageWidth wide, shifted up by imageY
     studio: { on: false, color: '#dbe8ef', glow: 1, lightX: 0.5, wall: 2.4, wallImage: false, imageWidth: 9, imageY: 0 },
     // soft shadows of the device on the stage and of both on the studio floor and wall
-    shadow: { strength: 0.24, softness: 1.2, azimuth: -10, elevation: 80 },
+    // contact: the tight dark seam right under the device's foot; occlusion: the shade gathered in
+    // the corner where a shelf meets the wall
+    shadow: { strength: 0.24, softness: 1.2, azimuth: -10, elevation: 80, contact: 0.6, occlusion: 0.5 },
+    // rim: a lamp behind the device for the sheen on metal. x = to the side, y = above the
+    // surface the device stands on, z = behind the foot (all in device units)
+    rim: { power: 0, x: 0.25, y: 0.12, z: 0.3 },
   },
   screen: { fit: 'cover', align: 'center', flipX: false, flipY: false, rotate: 0, brightness: 1, blur: 0 },
   export: { width: 2400, supersample: 2 },
@@ -107,6 +112,20 @@ function softboxMap() {
   for (const [x, a] of [[0, 0.75], [0.25, 1], [0.5, 0.75], [0.62, 0], [0.88, 0], [1, 0.75]]) around.addColorStop(x, `rgba(0,0,0,${a})`);
   l.fillStyle = around; l.fillRect(0, 0, W, Hh);
   g.drawImage(layer, 0, 0);
+  // Behind the device the lit wall: nothing at the horizon (there the device reflects
+  // itself), rising to a soft grey higher up, gone again at the ceiling. A flat top like the
+  // stand's foot then runs from dark at the back to a grey sheen at the front, instead of
+  // one even black.
+  const back = document.createElement('canvas'); back.width = W; back.height = Hh;
+  const bk = back.getContext('2d');
+  const rise = bk.createLinearGradient(0, row(78), 0, row(-4));
+  for (const [t, a] of [[0, 0], [0.3, 0.2], [0.55, 0.5], [0.8, 0.22], [0.93, 0.05], [1, 0]]) rise.addColorStop(t, `rgba(200,216,227,${a})`);
+  bk.fillStyle = rise; bk.fillRect(0, 0, W, Hh);
+  bk.globalCompositeOperation = 'destination-in';
+  const behind = bk.createLinearGradient(0, 0, W, 0); // back = 0.75
+  for (const [x, a] of [[0, 0.15], [0.45, 0.15], [0.6, 0.8], [0.75, 1], [0.9, 0.8], [1, 0.15]]) behind.addColorStop(x, `rgba(0,0,0,${a})`);
+  bk.fillStyle = behind; bk.fillRect(0, 0, W, Hh);
+  g.drawImage(back, 0, 0);
   // two brighter boxes at the sides, for the rims of the frame
   for (const x of [0.02, 0.48]) {
     const r = g.createRadialGradient(x * W, row(8), 0, x * W, row(8), W * 0.07);
@@ -439,6 +458,11 @@ shadowLight.shadow.mapSize.set(2048, 2048);
 shadowLight.shadow.bias = -0.0004;
 Object.assign(shadowLight.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, near: 0.5, far: 40 });
 scene.add(shadowLight, shadowLight.target);
+// Rim light: a small cool lamp low behind the device. An environment reflects the same in
+// every point of a flat surface; a lamp this close does not, so brushed metal gets a sheen
+// that runs along it (the stand's foot goes from a glow at the back to dark at the front).
+const rimLight = new THREE.PointLight(0xdcecf8, 0, 0, 2);
+scene.add(rimLight);
 let deviceBase = null; // where the device touches the ground: { y, x, z, w, d }
 let stageKey = '';
 let wallTex = null, wallAspect = 16 / 9, wallVideo = null, wallMat = null;
@@ -474,23 +498,25 @@ const mixLin = (a, b, t) => new THREE.Color(a).lerp(new THREE.Color(b), Math.max
 // the top of the wall): the floor is lighter, the wall is brightest near the floor and
 // falls off upwards, and a wide soft glow sits behind the device. Done in a shader, so the
 // gradient has no banding.
-function cycMaterial(sd, vFloor, vWall, v0, vUnit) {
+function cycMaterial(sd, vFloor, vWall, v0, vUnit, ao = 0) {
   return new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
     uniforms: {
       cWall: { value: new THREE.Color(sd.color) }, cFloor: { value: mixLin(sd.color, '#ffffff', 0.6) },
-      vv: { value: new THREE.Vector4(vFloor, vWall, v0, vUnit) }, glow: { value: sd.glow }, side: { value: sd.lightX ?? 0 },
+      vv: { value: new THREE.Vector4(vFloor, vWall, v0, vUnit) }, glow: { value: sd.glow }, side: { value: sd.lightX ?? 0 }, ao: { value: ao },
     },
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     // color is the wall at the device's level. Above it the wall falls off into shade, and
     // the light comes from one side (lightX: + from the right, - from the left)
-    fragmentShader: `varying vec2 vUv; uniform vec3 cWall, cFloor; uniform vec4 vv; uniform float glow, side;
+    fragmentShader: `varying vec2 vUv; uniform vec3 cWall, cFloor; uniform vec4 vv; uniform float glow, side, ao;
       void main(){
         float v = vUv.y, h = (v - vv.z) / vv.w;
         vec3 wall = cWall * mix(1.0, 0.58, clamp(smoothstep(-0.4, 3.0, h) * glow, 0.0, 1.0));
         vec3 c = mix(cFloor, wall, smoothstep(vv.x, vv.y, v));
         float x = (vUv.x - 0.5) * 44.0 / 2.2;
         c *= 1.0 + 0.2 * side * x / (1.0 + abs(x));
+        // a shelf on the wall: shade gathers in the corner above it and hangs under it
+        c *= 1.0 - ao * (h > 0.0 ? 0.34 * exp(-h / 0.07) : 0.3 * exp(h / 0.5));
         gl_FragColor = vec4(c, 1.0);
       }`,
   });
@@ -499,12 +525,15 @@ function cycMaterial(sd, vFloor, vWall, v0, vUnit) {
 function applyStage() {
   const st = S.scene.stage, sd = S.scene.studio, sh = S.scene.shadow;
   const studioOn = sd.on && !S.scene.transparent;
+  const rim = S.scene.rim;
+  rimLight.intensity = deviceBase ? rim.power : 0;
+  if (deviceBase) rimLight.position.set(deviceBase.x + rim.x, deviceBase.y + rim.y, deviceBase.z - deviceBase.d / 2 - rim.z);
   const k = JSON.stringify([st, sd, sh, studioOn, loadedDevice, sd.wallImage && wallTex ? wallAspect : 0]);
   if (k === stageKey) return;
   stageKey = k;
   for (const o of [...stageGroup.children]) {
     stageGroup.remove(o); o.geometry?.dispose();
-    for (const m of [o.material].flat()) if (m && m !== wallMat) m.dispose();
+    for (const m of [o.material].flat()) if (m && m !== wallMat) { if (m.map && m.map !== wallTex) m.map.dispose(); m.dispose(); }
   }
   const on = (st.type !== 'none' || studioOn) && !!deviceBase;
   shadowLight.castShadow = on && sh.strength > 0;
@@ -533,6 +562,24 @@ function applyStage() {
     floorY = st.type === 'shelf' ? top - 3.2 : top - st.height;
     if (st.type === 'shelf') backZ = cz - st.depth / 2;
   }
+  if ((sh.contact ?? 0) > 0) {
+    // Contact shadow: where the foot touches, almost no light gets in. A tight dark seam
+    // around the footprint and a wider, fainter halo, painted on a small plane under it.
+    const pad = 0.16, pw = b.w + pad * 2, pd = b.d + pad * 2, px = 512 / pw;
+    const cv = document.createElement('canvas'); cv.width = 512; cv.height = Math.max(8, Math.round(pd * px));
+    const g = cv.getContext('2d');
+    const foot = (grow, blur, a) => {
+      g.filter = `blur(${(blur * px).toFixed(1)}px)`; g.fillStyle = `rgba(0,0,0,${a})`;
+      g.beginPath(); g.roundRect((pad - grow) * px, (pad - grow) * px, (b.w + grow * 2) * px, (b.d + grow * 2) * px, 0.02 * px); g.fill();
+    };
+    foot(0.03, 0.055, 0.42); foot(0.004, 0.012, 0.9);
+    g.filter = 'none';
+    const tex = new THREE.CanvasTexture(cv);
+    const seam = new THREE.Mesh(new THREE.PlaneGeometry(pw, pd), new THREE.MeshBasicMaterial({ map: tex, color: 0x000000, transparent: true, opacity: Math.min(1, sh.contact), depthWrite: false, toneMapped: false }));
+    seam.rotation.x = -Math.PI / 2; seam.position.set(b.x, top + 0.0012, b.z);
+    seam.renderOrder = 2;
+    stageGroup.add(seam);
+  }
   // light from above and a little in front: az turns it around the device, el lifts it
   const az = sh.azimuth * D2R, el = sh.elevation * D2R;
   shadowLight.target.position.set(b.x, (top + floorY) / 2, cz);
@@ -559,7 +606,7 @@ function applyStage() {
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geo.setIndex(idx); geo.computeVertexNormals();
   const vOf = (y) => (len[len.length - 2] + (y - floorY - R)) / total; // v of a height on the wall
-  const cyc = new THREE.Mesh(geo, cycMaterial(sd, len[1] / total, len[len.length - 2] / total, vOf(top), 1 / total));
+  const cyc = new THREE.Mesh(geo, cycMaterial(sd, len[1] / total, len[len.length - 2] / total, vOf(top), 1 / total, st.type === 'shelf' ? sh.occlusion ?? 0 : 0));
   cyc.frustumCulled = false;
   stageGroup.add(cyc);
   const cycShadow = new THREE.Mesh(geo.clone(), shadowMat());
@@ -881,6 +928,8 @@ const stageDims = [
 const fShadow = fStage.addFolder({ title: 'Shadows' });
 fShadow.addBinding(S.scene.shadow, 'strength', { label: 'Strength', min: 0, max: 1, step: 0.01 });
 fShadow.addBinding(S.scene.shadow, 'softness', { label: 'Softness', min: 0, max: 3, step: 0.01 });
+fShadow.addBinding(S.scene.shadow, 'contact', { label: 'Contact', min: 0, max: 1, step: 0.01 });
+fShadow.addBinding(S.scene.shadow, 'occlusion', { label: 'Corner shade', min: 0, max: 1, step: 0.01 });
 fShadow.addBinding(S.scene.shadow, 'azimuth', { label: 'Light around', min: -180, max: 180, step: 1 });
 fShadow.addBinding(S.scene.shadow, 'elevation', { label: 'Light height', min: 10, max: 89, step: 1 });
 
@@ -898,6 +947,10 @@ fScr.addBinding(S.screen, 'flipY', { label: 'Flip Y' });
 const fLight = thing.addFolder({ title: 'Light', expanded: false });
 fLight.addBinding(S.scene, 'envIntensity', { label: 'Env light', min: 0, max: 4, step: 0.01 });
 fLight.addBinding(S.scene, 'keyLight', { label: 'Key light', min: 0, max: 5, step: 0.01 });
+fLight.addBinding(S.scene.rim, 'power', { label: 'Rim light', min: 0, max: 6, step: 0.01 });
+fLight.addBinding(S.scene.rim, 'x', { label: 'Rim side', min: -1.5, max: 1.5, step: 0.01 });
+fLight.addBinding(S.scene.rim, 'y', { label: 'Rim height', min: 0, max: 1.5, step: 0.01 });
+fLight.addBinding(S.scene.rim, 'z', { label: 'Rim behind', min: -1, max: 2, step: 0.01 });
 fLight.addBinding(S.scene, 'exposure', { label: 'Exposure', min: 0.2, max: 3, step: 0.01 });
 fLight.addBinding(S.scene, 'tone', { label: 'Tone map', options: { None: 'None', ACES: 'ACES', AgX: 'AgX', Neutral: 'Neutral' } });
 fLight.addBinding(S.scene, 'grain', { label: 'Grain', min: 0, max: 8, step: 0.1 });

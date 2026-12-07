@@ -14,8 +14,8 @@ export const STAGE_DEFAULTS = {
 // falls into shade upwards and is lighter on the side the light comes from. Tops are light,
 // the sides facing the camera fall into a cool grey, contact shadows are faint, and the
 // aluminium picks up one long cool softbox (scene.hdri: 'softbox').
-const SHADOW = { strength: 0.3, softness: 1, azimuth: -10, elevation: 80 };
-const LIGHT = { hdri: 'softbox', envIntensity: 1, envRotation: 0, keyLight: 0.35 };
+const SHADOW = { strength: 0.22, softness: 1.3, azimuth: -10, elevation: 80, contact: 0.6, occlusion: 0.5 };
+const LIGHT = { hdri: 'softbox', envIntensity: 1, envRotation: 0, keyLight: 0.35, rim: { power: 2.2, x: 0.45, y: 0.3, z: 0.8 } };
 // looking up at the display: a bright wall, a white plinth with a mid-grey side
 const HIGH_KEY = { studio: { on: true, color: '#e6f3fb', glow: 1, lightX: 0.55, wall: 2.4 }, stage: { color: '#fdfeff', shade: 0.62 } };
 // frontal on a shelf: a greyer wall, an off-white shelf with a dark front edge

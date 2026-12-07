@@ -42,8 +42,13 @@ can be passed via `--config preset.json`. In the browser the same API lives at `
     "Monochrome Studio 02" from Poly Haven, CC0). In the panel: Skybox → Lighting → Light from.
   - scene.stage.shade: how light the stage's side facing the camera is next to its top
     (0.62 = a mid grey side, 0.38 = a dark edge). A shelf throws no shadow down the wall.
-  - scene.shadow: strength, softness, azimuth, elevation. Soft shadows of the device on the
-    stage and of both on the studio floor and wall; azimuth / elevation aim the shadow light.
+  - scene.shadow: strength, softness, azimuth, elevation, contact, occlusion. Soft shadows of
+    the device on the stage and of both on the studio floor and wall; azimuth / elevation aim
+    the shadow light. contact = the tight dark seam right under the device's foot; occlusion =
+    the shade in the corner where a shelf meets the wall.
+  - scene.rim: power, x, y, z. A small cool lamp low behind the device (x to the side, y above
+    the surface it stands on, z behind the foot). It gives brushed metal a sheen that changes
+    along the surface, which the environment alone cannot. Panel: Thing → Light → Rim.
 - anim: enabled, duration, loop, keys [{ t, state }]
 - screen: fit (cover|stretch), rotate, flipX, flipY, brightness (0 = black), blur (0..1, the
   picture out of focus; with brightness it makes a power-on: black → blurred → sharp) · aspect: 4:3 | 3:2 | 16:9 | 1:1 | 4:5 | 3:4 | 9:16
