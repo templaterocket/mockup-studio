@@ -1,0 +1,39 @@
+{
+  "out": "~/Downloads/Nodezy-showreel-1x1.mp4",
+  "aspect": "1:1",
+  "width": 1080,
+  "fps": 30,
+  "device": "proxdr",
+  "source": "~/Downloads/Screen Recording 2026-12-07 at 12.28.29.mov",
+  "state": {
+    "scene": { "studio": { "color": "#eeed2e", "glow": 0.5 }, "grain": 1 }
+  },
+  "shots": [
+    {
+      "preset": "hero-low-plinth",
+      "duration": 3.6,
+      "screen": { "in": 0.6, "out": 4.2 },
+      "powerOn": 1.3,
+      "transition": { "type": "crossfade", "duration": 0.5 }
+    },
+    {
+      "preset": "front-shelf",
+      "duration": 3.2,
+      "screen": { "in": 5.4, "out": 8.6 },
+      "transition": { "type": "crossfade", "duration": 0.5 }
+    },
+    {
+      "preset": "three-quarter-plinth",
+      "duration": 3.2,
+      "screen": { "in": 10.6, "out": 13.8 },
+      "transition": { "type": "crossfade", "duration": 0.5 }
+    },
+    {
+      "preset": "front-shelf",
+      "duration": 3.5,
+      "screen": { "in": 14.6, "out": 18.1 },
+      "from": { "azimuth": -10, "distance": 3.15 },
+      "to": { "azimuth": -6, "distance": 2.85 }
+    }
+  ]
+}

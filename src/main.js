@@ -6,6 +6,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { Pane } from 'tweakpane';
 import { DEVICES } from './devices.js';
 import { BlurPass, MAX_SAMPLES } from './blur.js';
+import { STAGE_DEFAULTS, PRESETS } from './presets.js';
 
 const D2R = Math.PI / 180;
 const ASPECTS = { '4:3': 4 / 3, '3:2': 3 / 2, '16:10': 16 / 10, '16:9': 16 / 9, '2:1': 2, '1:1': 1, '4:5': 4 / 5, '3:4': 3 / 4, '9:16': 9 / 16 };
@@ -35,8 +36,17 @@ const DEFAULTS = {
       { x: 0.72, y: 0.42, color: '#ffd9b0', size: 0.22, power: 2 },
     ] },
     keyLight: 1.2, exposure: 1, tone: 'None', grain: 1.5,
+    // stage: what the device stands on. plinth = a box pedestal, shelf = a long slab fixed to
+    // the back wall (height = its thickness). The device snaps onto the top surface.
+    stage: { type: 'none', width: 1.15, depth: 0.75, height: 1.4, offsetZ: 0, color: '#f3f3f1' },
+    // studio: a seamless backdrop (floor curving up into a back wall) in one colour with a
+    // soft light gradient. wall = distance from the device to the back wall; wallImage puts
+    // a picture or video (loadWall) on the wall, imageWidth wide, shifted up by imageY
+    studio: { on: false, color: '#dde1e5', glow: 1, wall: 2.4, wallImage: false, imageWidth: 9, imageY: 0 },
+    // soft shadows of the device on the stage and of both on the studio floor and wall
+    shadow: { strength: 0.42, softness: 1, azimuth: -18, elevation: 62 },
   },
-  screen: { fit: 'cover', align: 'center', flipX: false, flipY: false, rotate: 0, brightness: 1 },
+  screen: { fit: 'cover', align: 'center', flipX: false, flipY: false, rotate: 0, brightness: 1, blur: 0 },
   export: { width: 2400, supersample: 2 },
   // keyframes: [{ t (s), state: { camera, blur, screen, scene } }], see anim.js
   anim: { enabled: false, duration: 4, loop: true, keys: [] },
@@ -50,6 +60,8 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: true
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.NoToneMapping;
 renderer.autoClear = false;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.VSMShadowMap;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(30, 4 / 3, 0.05, 60);
 const blurPass = new BlurPass(renderer);
@@ -132,7 +144,9 @@ const holder = new THREE.Group();
 scene.add(holder);
 
 // ───────────────────────── screen texture ─────────────────────────
-const screenMat = new THREE.MeshBasicMaterial({ toneMapped: false, side: THREE.DoubleSide });
+// pulled a little towards the camera: some models keep their own wallpaper right behind the
+// screen, and from far away the two flickered through each other
+const screenMat = new THREE.MeshBasicMaterial({ toneMapped: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 });
 let screenTex = null;
 let screenAspect = 0.5; // w/h of the screen mesh in device space
 const orbitTarget = new THREE.Vector3();
@@ -162,6 +176,7 @@ function setScreenImage(source, label = 'image') {
   screenTex.center.set(0.5, 0.5);
   screenTex.needsUpdate = true;
   imageAspect = (source.naturalWidth || source.width) / (source.naturalHeight || source.height);
+  screenSrc = source; softKey = '';
   screenMat.map = screenTex; screenMat.needsUpdate = true;
   screenLabel = label;
   applyScreen();
@@ -176,9 +191,33 @@ function loadScreenURL(url) {
   });
 }
 
+// Screen blur (0..1): the picture out of focus, for a power-on (black → blurred → sharp).
+// Drawn on a small canvas with a CSS blur; a tiny stretched copy underneath keeps the
+// edges from fading out.
+let screenSrc = null, softTex = null, softKey = '';
+const softCanvas = document.createElement('canvas');
+function softScreen(amount) {
+  const sw = screenSrc.naturalWidth || screenSrc.videoWidth || screenSrc.width, sh = screenSrc.naturalHeight || screenSrc.videoHeight || screenSrc.height;
+  const W = Math.min(960, sw), Hh = Math.max(2, Math.round(W * sh / sw));
+  const k = `${amount.toFixed(3)}|${W}x${Hh}`;
+  if (k === softKey && softTex) return softTex;
+  softKey = k;
+  if (softCanvas.width !== W || softCanvas.height !== Hh) { softCanvas.width = W; softCanvas.height = Hh; softTex?.dispose(); softTex = null; }
+  const g = softCanvas.getContext('2d');
+  const tiny = document.createElement('canvas'); tiny.width = 24; tiny.height = Math.max(2, Math.round(24 * Hh / W));
+  tiny.getContext('2d').drawImage(screenSrc, 0, 0, tiny.width, tiny.height);
+  g.filter = 'none'; g.imageSmoothingQuality = 'high'; g.drawImage(tiny, 0, 0, W, Hh);
+  g.filter = `blur(${(amount * W * 0.045).toFixed(2)}px)`; g.drawImage(screenSrc, 0, 0, W, Hh); g.filter = 'none';
+  if (!softTex) { softTex = new THREE.CanvasTexture(softCanvas); softTex.colorSpace = THREE.SRGBColorSpace; softTex.center.set(0.5, 0.5); }
+  softTex.needsUpdate = true;
+  return softTex;
+}
+
 function applyScreen() {
   if (!screenTex) return;
   const { fit, align, flipX, flipY, rotate, brightness } = S.screen;
+  const tex = (S.screen.blur ?? 0) > 0.002 && screenSrc ? softScreen(Math.min(1, S.screen.blur)) : screenTex;
+  if (screenMat.map !== tex) { screenMat.map = tex; screenMat.needsUpdate = true; }
   const rot = ((rotate % 360) + 360) % 360;
   const swap = rot === 90 || rot === 270;
   const ia = swap ? 1 / imageAspect : imageAspect;
@@ -187,12 +226,12 @@ function applyScreen() {
   // crop around the centre (or keep the top of a tall page), never from a corner
   // (three's uv transform is about `center`, so a centred crop needs no offset)
   const oy = align === 'top' ? (1 - ry) / 2 : align === 'bottom' ? -(1 - ry) / 2 : 0;
-  screenTex.center.set(0.5, 0.5);
-  screenTex.rotation = rot * D2R;
-  screenTex.repeat.set((flipX ? -1 : 1) * rx, (flipY ? -1 : 1) * ry);
-  screenTex.offset.set(0, flipY ? -oy : oy);
-  screenMat.color.setScalar(brightness);
-  screenTex.needsUpdate = true;
+  tex.center.set(0.5, 0.5);
+  tex.rotation = rot * D2R;
+  tex.repeat.set((flipX ? -1 : 1) * rx, (flipY ? -1 : 1) * ry);
+  tex.offset.set(0, flipY ? -oy : oy);
+  screenMat.color.setScalar(Math.max(0, brightness));
+  tex.updateMatrix?.();
   dirty = true;
 }
 
@@ -321,12 +360,185 @@ async function loadDevice(id) {
       n.material = mat;
     });
   }
+  deviceBase = measureBase(wrap);
   loadedDevice = id;
   loading = false;
   S.camera.distance = S.camera.distance; // keep user distance
   applyScreen();
   dirty = true;
   return sm;
+}
+
+// ───────────────────────── stage / studio backdrop / shadows ─────────────────────────
+// The stage (plinth or shelf) sits under the device, the studio is a seamless backdrop
+// around both. One soft shadow light (it lights nothing, it only casts) drops shadows on
+// the top of the stage and on the studio floor and wall.
+const stageGroup = new THREE.Group();
+scene.add(stageGroup);
+const shadowLight = new THREE.DirectionalLight(0xffffff, 0);
+shadowLight.shadow.mapSize.set(2048, 2048);
+shadowLight.shadow.bias = -0.0004;
+Object.assign(shadowLight.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, near: 0.5, far: 40 });
+scene.add(shadowLight, shadowLight.target);
+const STAGE_ALBEDO = 0.6; // the room light is bright: a white stage at full albedo burns out
+let deviceBase = null; // where the device touches the ground: { y, x, z, w, d }
+let stageKey = '';
+let wallTex = null, wallAspect = 16 / 9, wallVideo = null, wallMat = null;
+
+function measureBase(root) {
+  const meshes = [];
+  root.traverse((n) => {
+    if (!n.isMesh) return;
+    for (let p = n; p; p = p.parent) if (!p.visible) return;
+    meshes.push(n);
+  });
+  const v = new THREE.Vector3();
+  let minY = Infinity;
+  for (const m of meshes) {
+    const pos = m.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld); if (v.y < minY) minY = v.y; }
+  }
+  // the footprint: everything within a hair of the lowest point
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const m of meshes) {
+    const pos = m.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
+      if (v.y > minY + 0.012) continue;
+      if (v.x < x0) x0 = v.x; if (v.x > x1) x1 = v.x; if (v.z < z0) z0 = v.z; if (v.z > z1) z1 = v.z;
+    }
+  }
+  return { y: minY, x: (x0 + x1) / 2, z: (z0 + z1) / 2, w: x1 - x0, d: z1 - z0 };
+}
+
+const mixLin = (a, b, t) => new THREE.Color(a).lerp(new THREE.Color(b), Math.max(0, Math.min(1, t)));
+// The backdrop's colours, computed along its profile (v = 0 at the front of the floor, 1 at
+// the top of the wall): the floor is lighter, the wall is brightest near the floor and
+// falls off upwards, and a wide soft glow sits behind the device. Done in a shader, so the
+// gradient has no banding.
+function cycMaterial(sd, vFloor, vWall, vGlow, vTop) {
+  return new THREE.ShaderMaterial({
+    side: THREE.DoubleSide,
+    uniforms: {
+      cFloor: { value: mixLin(sd.color, '#ffffff', 0.5 * sd.glow) }, cLow: { value: mixLin(sd.color, '#ffffff', 0.14 * sd.glow) }, cHigh: { value: mixLin(sd.color, '#000000', 0.15 * sd.glow) },
+      vv: { value: new THREE.Vector4(vFloor, vWall, vGlow, vTop) }, glow: { value: Math.min(1, 0.3 * sd.glow) },
+    },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `varying vec2 vUv; uniform vec3 cFloor, cLow, cHigh; uniform vec4 vv; uniform float glow;
+      void main(){
+        float v = vUv.y;
+        vec3 c = mix(cFloor, cLow, smoothstep(vv.x, vv.y, v));
+        c = mix(c, cHigh, smoothstep(vv.y, vv.w, v));
+        vec2 d = vec2((vUv.x - 0.5) / 0.2, (v - vv.z) / ((vv.w - vv.y) * 0.6));
+        c = mix(c, vec3(1.0), glow * smoothstep(1.0, 0.0, length(d)));
+        gl_FragColor = vec4(c, 1.0);
+      }`,
+  });
+}
+
+function applyStage() {
+  const st = S.scene.stage, sd = S.scene.studio, sh = S.scene.shadow;
+  const studioOn = sd.on && !S.scene.transparent;
+  const k = JSON.stringify([st, sd, sh, studioOn, loadedDevice, sd.wallImage && wallTex ? wallAspect : 0]);
+  if (k === stageKey) return;
+  stageKey = k;
+  for (const o of [...stageGroup.children]) {
+    stageGroup.remove(o); o.geometry?.dispose();
+    if (o.material && o.material !== wallMat) o.material.dispose();
+  }
+  const on = (st.type !== 'none' || studioOn) && !!deviceBase;
+  shadowLight.castShadow = on && sh.strength > 0;
+  currentModel?.traverse((n) => { if (n.isMesh) n.castShadow = on; });
+  if (!on) return;
+  const b = deviceBase, top = b.y;
+  const cz = b.z + (st.offsetZ || 0);
+  const shadowMat = () => new THREE.ShadowMaterial({ color: 0x000000, opacity: Math.min(1, sh.strength), transparent: true, depthWrite: false });
+  let floorY = top, backZ = null;
+  if (st.type !== 'none') {
+    const box = new THREE.Mesh(new THREE.BoxGeometry(st.width, st.height, st.depth), new THREE.MeshStandardMaterial({ color: new THREE.Color(st.color).multiplyScalar(STAGE_ALBEDO), roughness: 0.95, metalness: 0 }));
+    box.position.set(b.x, top - st.height / 2, cz);
+    box.castShadow = true;
+    stageGroup.add(box);
+    // the device's shadow on the top surface
+    const cap = new THREE.Mesh(new THREE.PlaneGeometry(st.width, st.depth), shadowMat());
+    cap.rotation.x = -Math.PI / 2; cap.position.set(b.x, top + 0.0006, cz);
+    cap.receiveShadow = true; cap.renderOrder = 2;
+    stageGroup.add(cap);
+    floorY = st.type === 'shelf' ? top - 3.2 : top - st.height;
+    if (st.type === 'shelf') backZ = cz - st.depth / 2;
+  }
+  // light from above and a little in front: az turns it around the device, el lifts it
+  const az = sh.azimuth * D2R, el = sh.elevation * D2R;
+  shadowLight.target.position.set(b.x, (top + floorY) / 2, cz);
+  shadowLight.position.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).multiplyScalar(16).add(shadowLight.target.position);
+  shadowLight.shadow.radius = 2 + 9 * sh.softness;
+  shadowLight.shadow.blurSamples = 20;
+  shadowLight.shadow.needsUpdate = true;
+  if (!studioOn) return;
+  // profile of the backdrop in (z, y): floor → quarter-round sweep → wall
+  const wallZ = backZ ?? b.z - sd.wall, R = st.type === 'shelf' ? 0.6 : Math.min(0.9, sd.wall * 0.45), FRONT = 18, UP = 18, HALF = 22;
+  const pts = [[wallZ + FRONT, floorY], [wallZ + R, floorY]];
+  for (let i = 1; i <= 16; i++) { const a = (-90 - (90 * i) / 16) * D2R; pts.push([wallZ + R + Math.cos(a) * R, floorY + R + Math.sin(a) * R]); }
+  pts.push([wallZ, floorY + UP]);
+  const len = [0];
+  for (let i = 1; i < pts.length; i++) len.push(len[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  const total = len[len.length - 1];
+  const pos = [], uv = [], idx = [];
+  pts.forEach(([z, y], i) => {
+    pos.push(b.x - HALF, y, z, b.x + HALF, y, z); uv.push(0, len[i] / total, 1, len[i] / total);
+    if (i) { const a = (i - 1) * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx); geo.computeVertexNormals();
+  const vOf = (y) => (len[len.length - 2] + (y - floorY - R)) / total; // v of a height on the wall
+  const cyc = new THREE.Mesh(geo, cycMaterial(sd, len[1] / total, len[len.length - 2] / total, vOf(orbitTarget.y + 0.2), vOf(orbitTarget.y + 5)));
+  cyc.frustumCulled = false;
+  stageGroup.add(cyc);
+  const cycShadow = new THREE.Mesh(geo.clone(), shadowMat());
+  // drawn by another shader than the backdrop itself, so pull it forward a little: at the
+  // very same depth the two would flicker
+  Object.assign(cycShadow.material, { side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 });
+  cycShadow.receiveShadow = true; cycShadow.renderOrder = 3; cycShadow.frustumCulled = false;
+  stageGroup.add(cycShadow);
+  if (sd.wallImage && wallTex) {
+    // a picture or video on the wall behind the device; shadows still fall on it
+    wallMat ??= new THREE.MeshBasicMaterial({ toneMapped: false, transparent: true, depthWrite: false });
+    wallMat.map = wallTex; wallMat.needsUpdate = true;
+    const pic = new THREE.Mesh(new THREE.PlaneGeometry(sd.imageWidth, sd.imageWidth / wallAspect), wallMat);
+    pic.position.set(b.x, orbitTarget.y + sd.imageY, wallZ + 0.004);
+    pic.renderOrder = 1;
+    stageGroup.add(pic);
+  }
+}
+// a picture (image, canvas) or a playing <video> for the studio's back wall
+function setWall(source) {
+  wallTex?.dispose();
+  if (wallVideo && wallVideo !== source) { wallVideo.pause(); wallVideo = null; }
+  if (!source) { wallTex = null; S.scene.studio.wallImage = false; return; }
+  const isVideo = source instanceof HTMLVideoElement;
+  wallTex = isVideo ? new THREE.VideoTexture(source) : new THREE.Texture(source);
+  wallTex.colorSpace = THREE.SRGBColorSpace; wallTex.needsUpdate = true;
+  wallAspect = isVideo ? source.videoWidth / source.videoHeight : (source.naturalWidth || source.width) / (source.naturalHeight || source.height);
+  wallVideo = isVideo ? source : null;
+  if (wallMat) { wallMat.map = wallTex; wallMat.needsUpdate = true; }
+  S.scene.studio.wallImage = true; S.scene.studio.on = true; S.scene.meshOn = false; S.scene.photoOn = false;
+}
+function loadWallURL(url, video = /\.(mp4|webm|mov|m4v)(\?|$)/i.test(url)) {
+  return new Promise((res, rej) => {
+    if (video) {
+      const v = document.createElement('video');
+      Object.assign(v, { muted: true, loop: true, playsInline: true, crossOrigin: 'anonymous', src: url });
+      v.onloadeddata = () => { setWall(v); v.play(); applyAll(); res(); };
+      v.onerror = () => rej(new Error('cannot load ' + url));
+    } else {
+      const img = new Image(); img.crossOrigin = 'anonymous';
+      img.onload = () => { setWall(img); applyAll(); res(); };
+      img.onerror = () => rej(new Error('cannot load ' + url));
+      img.src = url;
+    }
+  });
 }
 
 // ───────────────────────── apply state → scene ─────────────────────────
@@ -418,6 +630,7 @@ function applyScene() {
   scene.backgroundRotation?.set(0, 0, 0);
   key.intensity = S.scene.keyLight;
   renderer.toneMapping = TONES[S.scene.tone] ?? THREE.NoToneMapping;
+  applyStage();
 }
 
 function layout() {
@@ -451,6 +664,7 @@ function renderNow() {
   blurPass.render(scene, camera);
 }
 function tick() {
+  if (wallVideo && S.scene.studio.wallImage && S.scene.studio.on) dirty = true; // a playing wall video
   if (dirty && currentModel) { dirty = false; renderNow(); }
   requestAnimationFrame(tick);
 }
@@ -476,6 +690,58 @@ function exportDataURL(width = S.export.width) {
   renderer.setPixelRatio(dpr);
   layout();
   return url;
+}
+// Center: moves Position X/Y so the device's silhouette (its bounding box in the frame)
+// sits in the middle. Measured on a small transparent render without blur, a few passes
+// because perspective makes one step slightly off.
+function silhouetteBox() {
+  const W = 320, H = Math.round(W / ASPECTS[S.aspect]);
+  const keep = { t: S.scene.transparent, b: S.blur.enabled, d: S.blur.dof };
+  S.scene.transparent = true; S.blur.enabled = false; S.blur.dof = false;
+  applyScene(); applyBlur();
+  const dpr = renderer.getPixelRatio();
+  renderer.setPixelRatio(1); renderer.setSize(W, H, false); blurPass.setSize(W, H);
+  applyCamera(); renderNow();
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(canvas, 0, 0, W, H);
+  const px = g.getImageData(0, 0, W, H).data;
+  let x0 = W, y0 = H, x1 = -1, y1 = -1;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (px[(y * W + x) * 4 + 3] > 96) {
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  S.scene.transparent = keep.t; S.blur.enabled = keep.b; S.blur.dof = keep.d;
+  renderer.setPixelRatio(dpr); layout(); applyAll();
+  return x1 < 0 ? null : { x: (x0 + x1 + 1) / 2 / W - 0.5, y: 0.5 - (y0 + y1 + 1) / 2 / H, w: (x1 - x0 + 1) / W, h: (y1 - y0 + 1) / H };
+}
+function centerObject() {
+  for (let i = 0; i < 4; i++) {
+    const b = silhouetteBox();
+    if (!b || (Math.abs(b.x) < 0.004 && Math.abs(b.y) < 0.004)) break;
+    // half the visible frame at the orbit distance, in world units
+    const halfH = S.camera.distance * Math.tan((camera.fov * D2R) / 2), halfW = halfH * camera.aspect;
+    S.camera.panX = +(S.camera.panX + b.x * 2 * halfW).toFixed(4);
+    S.camera.panY = +(S.camera.panY + b.y * 2 * halfH).toFixed(4);
+    applyCamera();
+  }
+  applyAll();
+  return { panX: S.camera.panX, panY: S.camera.panY, box: silhouetteBox() };
+}
+// Place: puts the device's silhouette at a spot of the frame. x, y = its centre (-0.5..0.5
+// from the frame centre, y up), h = its height as a share of the frame height (optional,
+// changes Distance). Used to lay out several devices rendered one by one into one picture.
+function placeObject({ x = 0, y = 0, h } = {}) {
+  for (let i = 0; i < 6; i++) {
+    const b = silhouetteBox();
+    if (!b) break;
+    if (h && b.h < 0.995) S.camera.distance = +(S.camera.distance * (b.h / h)).toFixed(4);
+    else if (h) S.camera.distance = +(S.camera.distance * 1.3).toFixed(4); // clipped: back off first
+    const halfH = S.camera.distance * Math.tan((camera.fov * D2R) / 2), halfW = halfH * camera.aspect;
+    S.camera.panX = +(S.camera.panX + (b.x - x) * 2 * halfW).toFixed(4);
+    S.camera.panY = +(S.camera.panY + (b.y - y) * 2 * halfH).toFixed(4);
+    applyCamera();
+  }
+  applyAll();
+  return { camera: { ...S.camera }, box: silhouetteBox() };
 }
 function downloadPNG() {
   const a = document.createElement('a');
@@ -503,6 +769,9 @@ fCam.addBinding(S.camera, 'focal', { label: 'Lens (mm)', min: 12, max: 300, step
 fCam.addBinding(S.camera, 'distance', { label: 'Distance', min: 0.25, max: 8, step: 0.01 });
 fCam.addBinding(S.camera, 'panX', { label: 'Position X', min: -1.5, max: 1.5, step: 0.005 });
 fCam.addBinding(S.camera, 'panY', { label: 'Position Y', min: -1.5, max: 1.5, step: 0.005 });
+fCam.addButton({ title: 'Center in frame' }).on('click', () => {
+  centerObject(); quietRefresh(); hooks.forEach((h) => h({ target: { key: 'panX' } }));
+});
 
 const fBlur = thing.addFolder({ title: 'Blur' });
 fBlur.addBinding(S.blur, 'enabled', { label: 'Enabled' });
@@ -523,11 +792,37 @@ fDof.addBinding(S.blur, 'dof', { label: 'Enabled' });
 fDof.addBinding(S.blur, 'dofFocusOffset', { label: 'Focus offset', min: -2, max: 2, step: 0.005 });
 fDof.addBinding(S.blur, 'dofStrength', { label: 'Strength', min: 0, max: 3, step: 0.01 });
 
+// Stage: what the device stands on. Switching the type loads that type's usual size.
+const fStage = thing.addFolder({ title: 'Stage', expanded: false });
+const presetUI = { preset: '' };
+fStage.addBinding(presetUI, 'preset', { label: 'Preset', options: { '—': '', ...Object.fromEntries(Object.entries(PRESETS).map(([k, v]) => [v.label, k])) } }).on('change', (ev) => {
+  const p = PRESETS[ev.value]; if (!p || programmatic) return;
+  setState({ ...structuredClone(p.state), camera: { ...p.to } });
+  hooks.forEach((h) => h({ target: { key: 'preset' } }));
+});
+fStage.addBinding(S.scene.stage, 'type', { label: 'Type', options: { None: 'none', Plinth: 'plinth', Shelf: 'shelf' } }).on('change', (ev) => {
+  if (programmatic) return;
+  Object.assign(S.scene.stage, STAGE_DEFAULTS[ev.value] || {}); quietRefresh(); syncPane(); applyAll();
+});
+const stageDims = [
+  fStage.addBinding(S.scene.stage, 'width', { label: 'Width', min: 0.2, max: 20, step: 0.01 }),
+  fStage.addBinding(S.scene.stage, 'depth', { label: 'Depth', min: 0.1, max: 4, step: 0.01 }),
+  fStage.addBinding(S.scene.stage, 'height', { label: 'Height', min: 0.02, max: 4, step: 0.01 }),
+  fStage.addBinding(S.scene.stage, 'offsetZ', { label: 'Shift back/front', min: -1, max: 1, step: 0.005 }),
+  fStage.addBinding(S.scene.stage, 'color', { label: 'Colour', view: 'color' }),
+];
+const fShadow = fStage.addFolder({ title: 'Shadows' });
+fShadow.addBinding(S.scene.shadow, 'strength', { label: 'Strength', min: 0, max: 1, step: 0.01 });
+fShadow.addBinding(S.scene.shadow, 'softness', { label: 'Softness', min: 0, max: 3, step: 0.01 });
+fShadow.addBinding(S.scene.shadow, 'azimuth', { label: 'Light around', min: -180, max: 180, step: 1 });
+fShadow.addBinding(S.scene.shadow, 'elevation', { label: 'Light height', min: 10, max: 89, step: 1 });
+
 const fScr = thing.addFolder({ title: 'Screen', expanded: false });
 const loadImageBtn = fScr.addButton({ title: 'Load image…' });
 loadImageBtn.on('click', () => fileInput.click());
 fScr.addBinding(S.screen, 'align', { label: 'Crop align', options: { Center: 'center', Top: 'top', Bottom: 'bottom' } });
-fScr.addBinding(S.screen, 'brightness', { label: 'Brightness', min: 0.3, max: 1.5, step: 0.01 });
+fScr.addBinding(S.screen, 'brightness', { label: 'Brightness', min: 0, max: 1.5, step: 0.01 });
+fScr.addBinding(S.screen, 'blur', { label: 'Blur (power-on)', min: 0, max: 1, step: 0.01 });
 fScr.addBinding(S.screen, 'fit', { label: 'Fit', options: { Cover: 'cover', Stretch: 'stretch' } });
 fScr.addBinding(S.screen, 'rotate', { label: 'Rotate', options: { '0°': 0, '90°': 90, '180°': 180, '270°': 270 } });
 fScr.addBinding(S.screen, 'flipX', { label: 'Flip X' });
@@ -556,8 +851,8 @@ fExp.addButton({ title: 'Reset all' }).on('click', () => { setState(structuredCl
 // of points you add, move and remove)
 let caseMode = false, caseBgOff = false;
 const skyUI = {
-  get bg() { return S.scene.photoOn && photoTex ? 'photo' : S.scene.meshOn ? 'mesh' : 'plain'; },
-  set bg(v) { S.scene.meshOn = v === 'mesh'; S.scene.photoOn = v === 'photo' && !!photoTex; if (v === 'photo' && !photoTex) photoInput.click(); },
+  get bg() { return S.scene.studio.on ? 'studio' : S.scene.photoOn && photoTex ? 'photo' : S.scene.meshOn ? 'mesh' : 'plain'; },
+  set bg(v) { S.scene.studio.on = v === 'studio'; S.scene.meshOn = v === 'mesh'; S.scene.photoOn = v === 'photo' && !!photoTex; if (v === 'photo' && !photoTex) photoInput.click(); },
   // in case mode the site draws the background in CSS and the render is always transparent:
   // the switch then shows or hides it in the preview
   get show() { return caseMode ? !caseBgOff : !S.scene.transparent; },
@@ -567,7 +862,7 @@ const skyUI = {
 };
 const fBg = sky.addFolder({ title: 'Background' });
 const showBinding = fBg.addBinding(skyUI, 'show', { label: 'Show' });
-const bgBinding = fBg.addBinding(skyUI, 'bg', { label: 'Type', options: { 'Mesh gradient': 'mesh', Photo: 'photo', Gradient: 'plain' } });
+const bgBinding = fBg.addBinding(skyUI, 'bg', { label: 'Type', options: { 'Mesh gradient': 'mesh', Photo: 'photo', Gradient: 'plain', 'Studio (seamless backdrop)': 'studio' } });
 const meshColors = ['Glow 1', 'Glow 2', 'Base 1', 'Base 2'].map((n, i) => fBg.addBinding(S.scene.mesh, i, { label: n, view: 'color' }));
 const meshHint = fBg.addBlade({ view: 'text', label: 'Glows', parse: (v) => v, value: 'drag the dots in the preview', disabled: true });
 const photoBtns = [
@@ -575,6 +870,19 @@ const photoBtns = [
   fBg.addButton({ title: 'Remove photo' }).on('click', () => { clearPhoto(); S.scene.meshOn = true; pane.refresh(); syncPane(); applyAll(); }),
 ];
 const plainColors = [fBg.addBinding(S.scene, 'bgTop', { label: 'Top', view: 'color' }), fBg.addBinding(S.scene, 'bgBottom', { label: 'Bottom', view: 'color' })];
+
+// studio: a seamless backdrop in one colour; a picture or video can hang on its back wall
+const studioCtl = [
+  fBg.addBinding(S.scene.studio, 'color', { label: 'Colour', view: 'color' }),
+  fBg.addBinding(S.scene.studio, 'glow', { label: 'Light gradient', min: 0, max: 2, step: 0.01 }),
+  fBg.addBinding(S.scene.studio, 'wall', { label: 'Wall distance', min: 0.3, max: 8, step: 0.01 }),
+  fBg.addButton({ title: 'Wall picture / video…' }).on('click', () => wallInput.click()),
+];
+const wallCtl = [
+  fBg.addBinding(S.scene.studio, 'imageWidth', { label: 'Picture width', min: 1, max: 30, step: 0.05 }),
+  fBg.addBinding(S.scene.studio, 'imageY', { label: 'Picture up/down', min: -4, max: 4, step: 0.01 }),
+  fBg.addButton({ title: 'Remove wall picture' }).on('click', () => { setWall(null); quietRefresh(); syncPane(); applyAll(); }),
+];
 
 const fLit = sky.addFolder({ title: 'Lighting' });
 fLit.addBinding(skyUI, 'reflect', { label: 'Background glow', min: 0, max: 8, step: 0.05 });
@@ -701,6 +1009,9 @@ function syncPane() {
   meshHint.hidden = bg !== 'mesh';
   for (const c of photoBtns) c.hidden = bg !== 'photo';
   for (const c of plainColors) c.hidden = bg !== 'plain';
+  for (const c of studioCtl) c.hidden = bg !== 'studio';
+  for (const c of wallCtl) c.hidden = bg !== 'studio' || !(S.scene.studio.wallImage && wallTex);
+  for (const c of stageDims) c.hidden = S.scene.stage.type === 'none';
   litStrength.disabled = !S.scene.light.on;
   litMap.draw();
   meshDots.update();
@@ -767,6 +1078,12 @@ photoInput.onchange = () => {
   img.src = URL.createObjectURL(f);
   photoInput.value = '';
 };
+const wallInput = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*,video/*' });
+wallInput.onchange = () => {
+  const f = wallInput.files[0]; if (!f) return;
+  loadWallURL(URL.createObjectURL(f), f.type.startsWith('video/')).then(() => { quietRefresh(); syncPane(); });
+  wallInput.value = '';
+};
 function loadFile(f) {
   const url = URL.createObjectURL(f);
   return loadScreenURL(url).then(() => URL.revokeObjectURL(url));
@@ -809,6 +1126,9 @@ function setState(partial) {
     partial = structuredClone(partial);
     partial.blur.smartAngle = Math.abs(partial.blur.angle - (partial.camera?.roll ?? S.camera.roll)) < 0.01;
   }
+  // a new stage type without sizes gets that type's usual size
+  const pst = partial?.scene?.stage;
+  if (pst?.type && pst.type !== S.scene.stage.type) partial = { ...partial, scene: { ...partial.scene, stage: { ...STAGE_DEFAULTS[pst.type], ...pst } } };
   merge(S, partial); programmatic = true; try { pane.refresh(); syncPane(); } finally { programmatic = false; } applyAll();
   if (!H.burst && !H.restoring) H.committed = snapH();
   return structuredClone(S);
@@ -820,6 +1140,17 @@ window.mockup = {
   loadScreen: loadScreenURL,
   loadScreenData: (dataUrl) => loadScreenURL(dataUrl),
   exportPNG: (width) => exportDataURL(width),
+  // like setState but without refreshing the panel: for frame-by-frame rendering (reel.mjs)
+  applyFrame: (partial) => { merge(S, partial); applyAll(); },
+  // a picture or video (url or data URL) on the studio's back wall; clearWall removes it
+  loadWall: (url, video) => loadWallURL(url, video),
+  clearWall: () => { setWall(null); quietRefresh(); syncPane(); applyAll(); },
+  presets: () => structuredClone(PRESETS),
+  // moves camera.panX/panY so the device's silhouette is centred; returns the new pan
+  centerObject: () => { const r = centerObject(); quietRefresh(); return r; },
+  silhouette: () => silhouetteBox(),
+  // { x, y, h }: centre of the device in the frame (-0.5..0.5, y up) and its height share
+  placeObject: (o) => { const r = placeObject(o); quietRefresh(); return r; },
   screenAspect: () => screenAspect,
   // resolves once the requested device is loaded (use after setState with a new device)
   settled: async () => { while (loading || loadedDevice !== S.device) await new Promise((r) => setTimeout(r, 30)); applyAll(); },
