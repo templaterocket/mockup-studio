@@ -29,16 +29,19 @@ can be passed via `--config preset.json`. In the browser the same API lives at `
     fixed to the back wall whose front edge is in frame (height = its thickness). A type given
     without sizes gets that type's usual size (`src/presets.js`). Units: the device's longest
     side is 1.
-  - scene.studio: on, color, glow, wall, wallImage, imageWidth, imageY. A seamless backdrop
-    (floor curving up into a back wall) in one colour, e.g. `#dde1e5` or a brand colour like
-    `#eeed2e`; glow = how strong the soft light gradient on it is; wall = distance from the
+  - scene.studio: on, color, glow, lightX, wall, wallImage, imageWidth, imageY. A seamless backdrop
+    (floor curving up into a back wall). color = the wall at the device's level, e.g. `#dbe8ef`
+    or a brand colour like `#eeed2e`; glow = how much the wall falls into shade upwards;
+    lightX = which side the light comes from (-1 left … 1 right); wall = distance from the
     device to the back wall. A picture or video can hang on the wall (`window.mockup.loadWall(url)`,
     "Wall picture / video…" in the panel), imageWidth wide and moved up by imageY. With
     `transparent` the backdrop is left out.
-  - scene.hdri: '' (the built-in room) or 'studio': a photo studio with softboxes as the light
-    and the reflections on the device (`public/hdri/studio.hdr`, "Monochrome Studio 02" from
-    Poly Haven, CC0). In the panel: Skybox → Lighting → Light from.
-  - scene.stage.shade: how dark the stage's side facing the camera is (its top stays white).
+  - scene.hdri: what lights the device and reflects in it. '' = the built-in room; 'softbox' =
+    a dark studio with one long cool light at eye level (cool gradient on the aluminium, dark
+    tops, light rims; the presets use it); 'studio' = a photo studio (`public/hdri/studio.hdr`,
+    "Monochrome Studio 02" from Poly Haven, CC0). In the panel: Skybox → Lighting → Light from.
+  - scene.stage.shade: how light the stage's side facing the camera is next to its top
+    (0.62 = a mid grey side, 0.38 = a dark edge). A shelf throws no shadow down the wall.
   - scene.shadow: strength, softness, azimuth, elevation. Soft shadows of the device on the
     stage and of both on the studio floor and wall; azimuth / elevation aim the shadow light.
 - anim: enabled, duration, loop, keys [{ t, state }]

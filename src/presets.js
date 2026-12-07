@@ -10,11 +10,16 @@ export const STAGE_DEFAULTS = {
   shelf: { width: 14, depth: 0.62, height: 0.09, offsetZ: -0.08, shade: 0.42 },
 };
 
-// measured off a studio reference: a cool grey wall that gets lighter towards the floor, white
-// tops, grey sides, faint contact shadows, softbox reflections on the aluminium
-const STUDIO = { on: true, color: '#d2dfe6', glow: 1, wall: 2.4 };
-const SHADOW = { strength: 0.24, softness: 1.2, azimuth: -10, elevation: 80 };
-const LIGHT = { hdri: 'studio', envIntensity: 1, envRotation: 0, keyLight: 0.6 };
+// Measured off a studio reference. The wall colour is the wall at the device's level: it
+// falls into shade upwards and is lighter on the side the light comes from. Tops are light,
+// the sides facing the camera fall into a cool grey, contact shadows are faint, and the
+// aluminium picks up one long cool softbox (scene.hdri: 'softbox').
+const SHADOW = { strength: 0.3, softness: 1, azimuth: -10, elevation: 80 };
+const LIGHT = { hdri: 'softbox', envIntensity: 1, envRotation: 0, keyLight: 0.35 };
+// looking up at the display: a bright wall, a white plinth with a mid-grey side
+const HIGH_KEY = { studio: { on: true, color: '#e6f3fb', glow: 1, lightX: 0.55, wall: 2.4 }, stage: { color: '#fdfeff', shade: 0.62 } };
+// frontal on a shelf: a greyer wall, an off-white shelf with a dark front edge
+const LOW_KEY = { studio: { on: true, color: '#c7d2d9', glow: 0.8, lightX: 0.6, wall: 2.4 }, stage: { color: '#dde8ef', shade: 0.38 } };
 
 // Framing rule: the device's stand never visibly ends in mid-air. Either the frame cuts the
 // stand, or the device stands on a plinth, a shelf or the studio floor.
@@ -24,7 +29,7 @@ export const PRESETS = {
   'hero-low-plinth': {
     label: 'Hero, low angle on plinth',
     state: {
-      scene: { stage: { type: 'plinth', ...STAGE_DEFAULTS.plinth, color: '#f7fbff' }, studio: { ...STUDIO }, shadow: { ...SHADOW }, ...LIGHT },
+      scene: { stage: { type: 'plinth', ...STAGE_DEFAULTS.plinth, ...HIGH_KEY.stage }, studio: { ...HIGH_KEY.studio }, shadow: { ...SHADOW }, ...LIGHT },
       blur: { enabled: false, dof: false },
     },
     from: { azimuth: -34, elevation: -20, roll: 0, distance: 1.75, focal: 24, panX: 0, panY: 0 },
@@ -33,7 +38,7 @@ export const PRESETS = {
   'front-shelf': {
     label: 'Front on shelf',
     state: {
-      scene: { stage: { type: 'shelf', ...STAGE_DEFAULTS.shelf, color: '#f7fbff' }, studio: { ...STUDIO }, shadow: { ...SHADOW }, ...LIGHT },
+      scene: { stage: { type: 'shelf', ...STAGE_DEFAULTS.shelf, ...LOW_KEY.stage }, studio: { ...LOW_KEY.studio }, shadow: { ...SHADOW }, ...LIGHT },
       blur: { enabled: false, dof: false },
     },
     from: { azimuth: 0, elevation: 1.5, roll: 0, distance: 3.3, focal: 60, panX: 0, panY: -0.14 },
@@ -42,7 +47,7 @@ export const PRESETS = {
   'three-quarter-plinth': {
     label: 'Three-quarter on plinth',
     state: {
-      scene: { stage: { type: 'plinth', ...STAGE_DEFAULTS.plinth, color: '#f7fbff' }, studio: { ...STUDIO }, shadow: { ...SHADOW }, ...LIGHT },
+      scene: { stage: { type: 'plinth', ...STAGE_DEFAULTS.plinth, ...HIGH_KEY.stage }, studio: { ...HIGH_KEY.studio }, shadow: { ...SHADOW }, ...LIGHT },
       blur: { enabled: false, dof: false },
     },
     from: { azimuth: 24, elevation: 4, roll: 0, distance: 3.1, focal: 50, panX: 0, panY: -0.16 },

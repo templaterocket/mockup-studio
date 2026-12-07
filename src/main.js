@@ -30,8 +30,8 @@ const DEFAULTS = {
     bgTop: '#f2f2f3', bgBottom: '#c9cacf', transparent: false, meshOn: false, mesh: ['#7c5cff', '#ff7a59', '#f1f1f2', '#d9d9dc'], meshReflect: 1.5,
     meshPos: [0.72, 0.38, 0.22, 0.82],
     photoOn: false, photoReflect: 1, envIntensity: 1, envRotation: 0,
-    // hdri: '' = the built-in room, 'studio' = a photo studio with softboxes (public/hdri/studio.hdr)
-    // as the light and the reflections on the device
+    // hdri: what lights the device and reflects in it. '' = the built-in room, 'softbox' = a dark
+    // studio with one long cool light at eye level, 'studio' = a photo (public/hdri/studio.hdr)
     hdri: '',
     // light gradient: soft coloured lights around the device, independent of the background.
     // x 0..1 = around (0.5 in front of the screen), y 0..1 = top..bottom, size, power
@@ -46,7 +46,7 @@ const DEFAULTS = {
     // studio: a seamless backdrop (floor curving up into a back wall) in one colour with a
     // soft light gradient. wall = distance from the device to the back wall; wallImage puts
     // a picture or video (loadWall) on the wall, imageWidth wide, shifted up by imageY
-    studio: { on: false, color: '#d2dfe6', glow: 1, wall: 2.4, wallImage: false, imageWidth: 9, imageY: 0 },
+    studio: { on: false, color: '#dbe8ef', glow: 1, lightX: 0.5, wall: 2.4, wallImage: false, imageWidth: 9, imageY: 0 },
     // soft shadows of the device on the stage and of both on the studio floor and wall
     shadow: { strength: 0.24, softness: 1.2, azimuth: -10, elevation: 80 },
   },
@@ -82,6 +82,40 @@ function softDisc() {
   g.fillStyle = r; g.fillRect(0, 0, 128, 128);
   return (discTex = new THREE.CanvasTexture(c));
 }
+// 'softbox': a dark studio drawn here, not a photo. One long cool-white light wraps around
+// the front and the sides at eye level; the ceiling, the floor and the back are dark. On
+// brushed aluminium that gives a soft cool gradient seen from the front, a dark face seen
+// from below, dark tops and light rims. Drawn as a panorama: x = around (front at 1/4 of
+// the width), y = up.
+let softboxTex = null;
+function softboxMap() {
+  if (softboxTex) return softboxTex;
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 512;
+  const g = c.getContext('2d'), W = c.width, Hh = c.height;
+  g.fillStyle = '#050607'; g.fillRect(0, 0, W, Hh);
+  const row = (elev) => (0.5 - elev / 180) * Hh; // degrees above the horizon → y
+  // the band: brightest a little above eye level, fading up and down
+  const band = g.createLinearGradient(0, row(26), 0, row(-16));
+  band.addColorStop(0, 'rgba(196,214,226,0)'); band.addColorStop(0.3, 'rgba(206,223,234,.75)'); band.addColorStop(0.55, 'rgba(214,230,240,1)');
+  band.addColorStop(0.8, 'rgba(190,208,220,.6)'); band.addColorStop(1, 'rgba(180,200,212,0)');
+  const layer = document.createElement('canvas'); layer.width = W; layer.height = Hh;
+  const l = layer.getContext('2d');
+  l.fillStyle = band; l.fillRect(0, 0, W, Hh);
+  // …and only around the front and the sides: fade it out towards the back
+  l.globalCompositeOperation = 'destination-in';
+  const around = l.createLinearGradient(0, 0, W, 0); // front = 0.25, back = 0.75
+  for (const [x, a] of [[0, 0.75], [0.25, 1], [0.5, 0.75], [0.62, 0], [0.88, 0], [1, 0.75]]) around.addColorStop(x, `rgba(0,0,0,${a})`);
+  l.fillStyle = around; l.fillRect(0, 0, W, Hh);
+  g.drawImage(layer, 0, 0);
+  // two brighter boxes at the sides, for the rims of the frame
+  for (const x of [0.02, 0.48]) {
+    const r = g.createRadialGradient(x * W, row(8), 0, x * W, row(8), W * 0.07);
+    r.addColorStop(0, 'rgba(255,255,255,.9)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = r; g.fillRect(0, 0, W, Hh);
+  }
+  softboxTex = new THREE.CanvasTexture(c); softboxTex.colorSpace = THREE.SRGBColorSpace;
+  return softboxTex;
+}
 const hdris = {}; // name → texture, or a promise while loading
 let hdriPending = 0;
 function loadHdri(name) {
@@ -98,17 +132,20 @@ function buildEnv() {
   const usePhoto = S.scene.photoOn && photoTex;
   const k = (S.scene.meshOn ? S.scene.mesh.join() + S.scene.meshReflect : usePhoto ? '' : S.scene.bgTop + S.scene.bgBottom + S.scene.meshReflect) + (usePhoto ? photoId + ':' + S.scene.photoReflect : '');
   const L = S.scene.light;
-  const hdr = S.scene.hdri ? loadHdri(S.scene.hdri) : null; // null while it loads: the room for now
-  const kk = k + (L?.on ? JSON.stringify(L) : '') + (hdr ? 'hdri:' + S.scene.hdri : '');
+  const hdr = S.scene.hdri && S.scene.hdri !== 'softbox' ? loadHdri(S.scene.hdri) : null; // null while it loads: the room for now
+  const kk = k + (L?.on ? JSON.stringify(L) : '') + (hdr || S.scene.hdri === 'softbox' ? 'hdri:' + S.scene.hdri : '');
   if (envTex && kk === envKey) return;
   envKey = kk;
   let room;
-  if (hdr) {
+  if (S.scene.hdri === 'softbox') {
+    room = new THREE.Scene();
+    room.add(new THREE.Mesh(new THREE.SphereGeometry(12, 48, 24), new THREE.MeshBasicMaterial({ map: softboxMap(), color: new THREE.Color(1.9, 1.9, 1.9), side: THREE.BackSide, toneMapped: false })));
+  } else if (hdr) {
     // the studio photo on a big sphere around the device, cooled a little (the photo is warm)
     room = new THREE.Scene();
     room.add(new THREE.Mesh(new THREE.SphereGeometry(12, 48, 24), new THREE.MeshBasicMaterial({ map: hdr, color: new THREE.Color(0.9, 0.97, 1.06), side: THREE.BackSide, toneMapped: false })));
   } else room = new RoomEnvironment();
-  if (S.scene.meshOn && !hdr) {
+  if (S.scene.meshOn && !hdr && S.scene.hdri !== 'softbox') {
     // brand-coloured emissive panels around the room: they show up as reflections on glass/metal
     const spots = [[-4.2, 3, 0, Math.PI / 2], [4.2, 3, 0, -Math.PI / 2], [0, 3, -4.2, 0], [0, 6.2, 0, 0, true]];
     S.scene.mesh.slice(0, 4).forEach((hex, i) => {
@@ -120,14 +157,14 @@ function buildEnv() {
       room.add(pl);
     });
   }
-  if (!S.scene.meshOn && !usePhoto && !hdr && S.scene.meshReflect > 0) {
+  if (!S.scene.meshOn && !usePhoto && !hdr && S.scene.hdri !== 'softbox' && S.scene.meshReflect > 0) {
     // plain gradient: its top and bottom colours as a soft ceiling and floor
     for (const [hex, y, rx] of [[S.scene.bgTop, 6.2, Math.PI / 2], [S.scene.bgBottom, -2, -Math.PI / 2]]) {
       const pl = new THREE.Mesh(new THREE.PlaneGeometry(9, 9), new THREE.MeshBasicMaterial({ color: new THREE.Color(hex).multiplyScalar(S.scene.meshReflect * 0.5), side: THREE.DoubleSide, toneMapped: false }));
       pl.position.y = y; pl.rotation.x = rx; room.add(pl);
     }
   }
-  if (usePhoto && !hdr) {
+  if (usePhoto && !hdr && S.scene.hdri !== 'softbox') {
     // the photo on big panels around the device, so it shows up in glass and aluminium
     const mat = new THREE.MeshBasicMaterial({ map: photoTex, color: new THREE.Color(1, 1, 1).multiplyScalar(S.scene.photoReflect), side: THREE.DoubleSide, toneMapped: false });
     for (const [x, y, z, ry] of [[0, 2.5, -5, 0], [-5, 2.5, 0, Math.PI / 2], [5, 2.5, 0, -Math.PI / 2], [0, 2.5, 5, Math.PI]]) {
@@ -437,21 +474,23 @@ const mixLin = (a, b, t) => new THREE.Color(a).lerp(new THREE.Color(b), Math.max
 // the top of the wall): the floor is lighter, the wall is brightest near the floor and
 // falls off upwards, and a wide soft glow sits behind the device. Done in a shader, so the
 // gradient has no banding.
-function cycMaterial(sd, vFloor, vWall, vGlow, vTop) {
+function cycMaterial(sd, vFloor, vWall, v0, vUnit) {
   return new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
     uniforms: {
-      cFloor: { value: mixLin(sd.color, '#ffffff', 0.75 * sd.glow) }, cLow: { value: mixLin(sd.color, '#ffffff', 0.55 * sd.glow) }, cHigh: { value: mixLin(sd.color, '#000000', 0.12 * sd.glow) },
-      vv: { value: new THREE.Vector4(vFloor, vWall, vGlow, vTop) }, glow: { value: Math.min(1, 0.12 * sd.glow) },
+      cWall: { value: new THREE.Color(sd.color) }, cFloor: { value: mixLin(sd.color, '#ffffff', 0.6) },
+      vv: { value: new THREE.Vector4(vFloor, vWall, v0, vUnit) }, glow: { value: sd.glow }, side: { value: sd.lightX ?? 0 },
     },
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `varying vec2 vUv; uniform vec3 cFloor, cLow, cHigh; uniform vec4 vv; uniform float glow;
+    // color is the wall at the device's level. Above it the wall falls off into shade, and
+    // the light comes from one side (lightX: + from the right, - from the left)
+    fragmentShader: `varying vec2 vUv; uniform vec3 cWall, cFloor; uniform vec4 vv; uniform float glow, side;
       void main(){
-        float v = vUv.y;
-        vec3 c = mix(cFloor, cLow, smoothstep(vv.x, vv.y, v));
-        c = mix(c, cHigh, smoothstep(vv.y, vv.w, v));
-        vec2 d = vec2((vUv.x - 0.5) / 0.2, (v - vv.z) / ((vv.w - vv.y) * 0.6));
-        c = mix(c, vec3(1.0), glow * smoothstep(1.0, 0.0, length(d)));
+        float v = vUv.y, h = (v - vv.z) / vv.w;
+        vec3 wall = cWall * mix(1.0, 0.58, clamp(smoothstep(-0.4, 3.0, h) * glow, 0.0, 1.0));
+        vec3 c = mix(cFloor, wall, smoothstep(vv.x, vv.y, v));
+        float x = (vUv.x - 0.5) * 44.0 / 2.2;
+        c *= 1.0 + 0.2 * side * x / (1.0 + abs(x));
         gl_FragColor = vec4(c, 1.0);
       }`,
   });
@@ -480,10 +519,11 @@ function applyStage() {
     // sides fall into a cooler grey. shade = how dark the side facing the camera is; the side
     // towards the key light (left) stays light. Faces: +x, -x, +y, -y, +z, -z.
     const c = new THREE.Color(st.color), sh0 = st.shade ?? 0.62, cool = new THREE.Color(0.9, 0.965, 1);
-    const face = (k) => new THREE.MeshBasicMaterial({ color: k >= 1 ? c.clone() : c.clone().multiply(cool).multiplyScalar(k / 0.965), toneMapped: false });
+    // shade is how light the face looks (0.6 = 60% as bright on screen), hence the power
+    const face = (k) => new THREE.MeshBasicMaterial({ color: k >= 1 ? c.clone() : c.clone().multiply(cool).multiplyScalar((k / 0.965) ** 2.2), toneMapped: false });
     const box = new THREE.Mesh(new THREE.BoxGeometry(st.width, st.height, st.depth), [face((1 + sh0) / 2), face(1), face(1), face(sh0 * 0.7), face(sh0), face(sh0)]);
     box.position.set(b.x, top - st.height / 2, cz);
-    box.castShadow = true;
+    box.castShadow = st.type === 'plinth'; // a shelf throws no shadow down the wall: the light is all around
     stageGroup.add(box);
     // the device's shadow on the top surface
     const cap = new THREE.Mesh(new THREE.PlaneGeometry(st.width, st.depth), shadowMat());
@@ -519,7 +559,7 @@ function applyStage() {
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geo.setIndex(idx); geo.computeVertexNormals();
   const vOf = (y) => (len[len.length - 2] + (y - floorY - R)) / total; // v of a height on the wall
-  const cyc = new THREE.Mesh(geo, cycMaterial(sd, len[1] / total, len[len.length - 2] / total, vOf(orbitTarget.y + 0.2), vOf(orbitTarget.y + 2.4)));
+  const cyc = new THREE.Mesh(geo, cycMaterial(sd, len[1] / total, len[len.length - 2] / total, vOf(top), 1 / total));
   cyc.frustumCulled = false;
   stageGroup.add(cyc);
   const cycShadow = new THREE.Mesh(geo.clone(), shadowMat());
@@ -901,7 +941,8 @@ const plainColors = [fBg.addBinding(S.scene, 'bgTop', { label: 'Top', view: 'col
 // studio: a seamless backdrop in one colour; a picture or video can hang on its back wall
 const studioCtl = [
   fBg.addBinding(S.scene.studio, 'color', { label: 'Colour', view: 'color' }),
-  fBg.addBinding(S.scene.studio, 'glow', { label: 'Light gradient', min: 0, max: 2, step: 0.01 }),
+  fBg.addBinding(S.scene.studio, 'glow', { label: 'Shade upwards', min: 0, max: 2, step: 0.01 }),
+  fBg.addBinding(S.scene.studio, 'lightX', { label: 'Light from side', min: -1, max: 1, step: 0.01 }),
   fBg.addBinding(S.scene.studio, 'wall', { label: 'Wall distance', min: 0.3, max: 8, step: 0.01 }),
   fBg.addButton({ title: 'Wall picture / video…' }).on('click', () => wallInput.click()),
 ];
@@ -913,7 +954,7 @@ const wallCtl = [
 
 const fLit = sky.addFolder({ title: 'Lighting' });
 fLit.addBinding(skyUI, 'reflect', { label: 'Background glow', min: 0, max: 8, step: 0.05 });
-fLit.addBinding(S.scene, 'hdri', { label: 'Light from', options: { 'Built-in room': '', 'Photo studio (HDRI)': 'studio' } });
+fLit.addBinding(S.scene, 'hdri', { label: 'Light from', options: { 'Built-in room': '', 'Softbox studio (dark, cool)': 'softbox', 'Photo studio (HDRI)': 'studio' } });
 fLit.addBinding(S.scene, 'envRotation', { label: 'Rotate', min: -180, max: 180, step: 1 });
 fLit.addBinding(S.scene.light, 'on', { label: 'Light gradient' });
 const litStrength = fLit.addBinding(S.scene.light, 'strength', { label: 'Strength', min: 0, max: 4, step: 0.01 });
