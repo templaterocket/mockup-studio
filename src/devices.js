@@ -21,13 +21,13 @@ export const DEVICES = {
   studiodisplay: {
     label: 'Studio Display', shot: [2560, 1419], ratio: '16:9',  file: 'studiodisplay.glb', rotation: [0, 0, 0],
     screen: { mesh: 'NYVmzMLiovxElXF' },
-    aluminium: { color: '#c3c5c9', roughness: 0.36, grain: 'aluminium', grainAmount: 0.3, grainScale: 0.05 }, distance: 2.6,
+    aluminium: { color: '#c3c5c9', roughness: 0.36, grain: 'aluminium', grainAmount: 0.18, grainScale: 0.05 }, distance: 2.6,
     credit: 'Studio Display by crumhirnd — sketchfab.com',
   },
   proxdr: {
     label: 'Pro Display XDR', shot: [2560, 1459], ratio: '16:9',  file: 'proxdr.glb', rotation: [0, 0, 0],
     screen: { mesh: 'USjagBfuEQpHyxx' },
-    aluminium: { color: '#c3c5c9', roughness: 0.36, grain: 'aluminium', grainAmount: 0.3, grainScale: 0.05 }, distance: 2.6,
+    aluminium: { color: '#c3c5c9', roughness: 0.36, grain: 'aluminium', grainAmount: 0.18, grainScale: 0.05 }, distance: 2.6,
     credit: 'Apple Pro Display XDR by Polyman_3D — sketchfab.com (check license on the Sketchfab page)',
   },
 };

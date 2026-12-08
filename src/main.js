@@ -455,9 +455,17 @@ function metalGrain(mat, opt) {
         float grainAt(float k) {
           vec3 w = pow(abs(normalize(vGrainN)), vec3(4.0)); w /= w.x + w.y + w.z; vec3 p = vGrainP * k;
           return texture2D(uGrain, p.zy).r * w.x + texture2D(uGrain, p.xz).r * w.y + texture2D(uGrain, p.xy).r * w.z - 0.5;
+        }
+        // the same picture again, turned and at another size: laid over the first it hides the tiling
+        float grainMix(float k) {
+          vec3 q = vec3(0.8 * vGrainP.x - 0.6 * vGrainP.y, 0.6 * vGrainP.x + 0.8 * vGrainP.y, vGrainP.z);
+          q = vec3(q.x, 0.8 * q.y - 0.6 * q.z, 0.6 * q.y + 0.8 * q.z) * 0.71 + vec3(0.37, 0.11, 0.53) / k;
+          vec3 w = pow(abs(normalize(vGrainN)), vec3(4.0)); w /= w.x + w.y + w.z; vec3 p = q * k;
+          float b = texture2D(uGrain, p.zy).r * w.x + texture2D(uGrain, p.xz).r * w.y + texture2D(uGrain, p.xy).r * w.z - 0.5;
+          return (grainAt(k) + b) * 0.72;
         }`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        float gr = (grainAt(uGrainScale) * 0.8 + grainAt(uGrainScale * 0.37) * 0.35) * uGrainAmt;
+        float gr = (grainMix(uGrainScale) * 0.8 + grainMix(uGrainScale * 0.37) * 0.35) * uGrainAmt;
         roughnessFactor = clamp(roughnessFactor + gr * 0.5, 0.05, 1.0);
         diffuseColor.rgb *= 1.0 - gr * 0.45;`);
   };
@@ -639,7 +647,17 @@ function applyStage() {
     const tones = { px: tone((1 + sh0) / 2), nx: tone(1), py: tone(1), ny: tone(sh0 * 0.7), pz: tone(sh0), nz: tone(sh0) };
     const face = (w, h) => {
       const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(lift, lift, lift), toneMapped: false, vertexColors: true });
-      if (grain) { m.map = grain.clone(); m.map.repeat.set(w / tile, h / tile); m.map.needsUpdate = true; }
+      if (grain) {
+        m.map = grain.clone(); m.map.repeat.set(w / tile, h / tile); m.map.needsUpdate = true;
+        // the same picture twice, the second turned and at another size, so no tile repeats
+        m.onBeforeCompile = (sh) => {
+          sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `
+            vec4 gA = texture2D(map, vMapUv);
+            vec4 gB = texture2D(map, mat2(0.8, 0.6, -0.6, 0.8) * vMapUv * 0.71 + vec2(0.37, 0.11));
+            float gM = ${(GRAIN_MEAN ** 2.2).toFixed(4)};
+            diffuseColor.rgb *= max(vec3(0.0), gM + (gA.rgb - gM + gB.rgb - gM) * 0.72);`);
+        };
+      }
       return m;
     };
     const { width: W, height: H, depth: D } = st;
