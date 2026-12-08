@@ -415,6 +415,54 @@ function mapScreenUVs(meshes, space) {
   orbitTarget.copy(c);
 }
 
+// The fine grain of real anodised aluminium, from public/textures/<name>.jpg (a roughness
+// photo). It is laid on by position, from three sides, so it needs no UVs from the model. It
+// nudges how matte and how bright the metal is from point to point: once finely, once in
+// broad soft patches, which is what makes a reflection shimmer along a surface.
+const metalGrains = {};
+function metalGrain(mat, opt) {
+  const u = { uGrain: { value: null }, uGrainAmt: { value: 0 }, uGrainScale: { value: 1 / (opt.grainScale || 0.1) } };
+  const name = opt.grain;
+  const use = (t) => { u.uGrain.value = t; u.uGrainAmt.value = opt.grainAmount ?? 1; dirty = true; };
+  if (metalGrains[name]?.isTexture) use(metalGrains[name]);
+  else {
+    hdriPending++;
+    new THREE.ImageLoader().loadAsync(`/textures/${name}.jpg`).then((img) => {
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+      const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0);
+      const d = g.getImageData(0, 0, c.width, c.height), px = d.data;
+      let mean = 0, dev = 0;
+      for (let i = 0; i < px.length; i += 4) mean += px[i];
+      mean /= px.length / 4;
+      for (let i = 0; i < px.length; i += 4) dev += (px[i] - mean) ** 2;
+      dev = Math.sqrt(dev / (px.length / 4)) || 1;
+      // spread to the same contrast whatever the photo: one deviation = 0.17 around mid-grey
+      for (let i = 0; i < px.length; i += 4) px[i] = px[i + 1] = px[i + 2] = Math.max(0, Math.min(255, 127.5 + ((px[i] - mean) / dev) * 43));
+      g.putImageData(d, 0, 0);
+      const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
+      metalGrains[name] = t; use(t);
+    }, (e) => console.warn('no texture', name, e)).finally(() => { hdriPending--; });
+  }
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, u);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vGrainP; varying vec3 vGrainN;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvGrainP = (modelMatrix * vec4(transformed, 1.0)).xyz; vGrainN = normalize(mat3(modelMatrix) * objectNormal);');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+        uniform sampler2D uGrain; uniform float uGrainAmt; uniform float uGrainScale;
+        varying vec3 vGrainP; varying vec3 vGrainN;
+        float grainAt(float k) {
+          vec3 w = pow(abs(normalize(vGrainN)), vec3(4.0)); w /= w.x + w.y + w.z; vec3 p = vGrainP * k;
+          return texture2D(uGrain, p.zy).r * w.x + texture2D(uGrain, p.xz).r * w.y + texture2D(uGrain, p.xy).r * w.z - 0.5;
+        }`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        float gr = (grainAt(uGrainScale) * 0.8 + grainAt(uGrainScale * 0.37) * 0.35) * uGrainAmt;
+        roughnessFactor = clamp(roughnessFactor + gr * 0.5, 0.05, 1.0);
+        diffuseColor.rgb *= 1.0 - gr * 0.45;`);
+  };
+}
+
 // Apple-style anodised aluminium: silver, fully metallic, softly matte. Replaces the
 // model's near-white materials, which read as glowing plastic under the studio light.
 function applyAluminium(root, opt) {
@@ -422,6 +470,7 @@ function applyAluminium(root, opt) {
     color: new THREE.Color(opt.color || '#c4c6ca'), metalness: 1, roughness: opt.roughness ?? 0.36,
     envMapIntensity: opt.env ?? 0.85, clearcoat: 0.15, clearcoatRoughness: 0.5, side: THREE.DoubleSide,
   });
+  if (opt.grain) metalGrain(alu, opt);
   root.traverse((n) => {
     if (!n.isMesh || n.material === screenMat) return;
     const mat = n.material;

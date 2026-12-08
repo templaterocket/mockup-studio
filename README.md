@@ -46,6 +46,10 @@ can be passed via `--config preset.json`. In the browser the same API lives at `
     stage ('' = flat paint, 'stucco' = matte painted plaster, public/textures/stucco.jpg, Poly
     Haven "White Stucco", CC0). Only the picture's light and dark is used, so the colour stays
     yours. falloff darkens the sides towards the bottom. scene.stage.bevel rounds the edges (a radius). Panel: Thing → Stage.
+  - Metal grain: a device in src/devices.js can set aluminium.grain ('aluminium' =
+    public/textures/aluminium.jpg, ambientCG "Metal 050 A", CC0), grainAmount and grainScale.
+    The grain is laid on by position, so the model needs no UVs; it varies how matte and how
+    bright the metal is from point to point. The Pro Display XDR uses it.
   - scene.shadow: strength, softness, azimuth, elevation, contact, occlusion. Soft shadows of
     the device on the stage and of both on the studio floor and wall; azimuth / elevation aim
     the shadow light. contact = the tight dark seam right under the device's foot; occlusion =
