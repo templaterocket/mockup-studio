@@ -4,6 +4,7 @@ import { initAnim } from './anim.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { Pane } from 'tweakpane';
 import { DEVICES } from './devices.js';
 import { BlurPass, MAX_SAMPLES } from './blur.js';
@@ -42,7 +43,8 @@ const DEFAULTS = {
     keyLight: 1.2, exposure: 1, tone: 'None', grain: 1.5,
     // stage: what the device stands on. plinth = a box pedestal, shelf = a long slab fixed to
     // the back wall (height = its thickness). The device snaps onto the top surface.
-    stage: { type: 'none', width: 1.15, depth: 0.75, height: 1.4, offsetZ: 0, color: '#f7fbff', shade: 0.62, texture: '', textureAmount: 1, textureScale: 0.5, falloff: 0 },
+    stage: { type: 'none', width: 1.15, depth: 0.75, height: 1.4, offsetZ: 0, color: '#f7fbff', shade: 0.62, texture: '', textureAmount: 1, textureScale: 0.5, falloff: 0, bevel: 0 },
+    // stage.bevel: the radius of the stage's rounded edges (0 = knife-sharp)
     // stage.texture: a fine surface grain from public/textures/<name>.jpg ('' = flat paint,
     // 'stucco' = matte painted plaster). Only its light and dark is used, so the colour stays
     // yours. textureAmount = how strong, textureScale = the size of one tile. falloff = how
@@ -583,19 +585,30 @@ function applyStage() {
     const c = new THREE.Color(st.color), sh0 = st.shade ?? 0.62, cool = new THREE.Color(0.9, 0.965, 1);
     // shade is how light the face looks (0.6 = 60% as bright on screen), hence the power
     const lift = grain ? 1 / GRAIN_MEAN ** 2.2 : 1, tile = Math.max(0.05, st.textureScale || 0.5);
-    const face = (k, w, h) => {
-      const m = new THREE.MeshBasicMaterial({ color: (k >= 1 ? c.clone() : c.clone().multiply(cool).multiplyScalar((k / 0.965) ** 2.2)).multiplyScalar(lift), toneMapped: false, vertexColors: true });
+    const tone = (k) => (k >= 1 ? c.clone() : c.clone().multiply(cool).multiplyScalar((k / 0.965) ** 2.2));
+    // the paint goes into vertex colours, so a rounded edge blends the two faces it joins
+    const tones = { px: tone((1 + sh0) / 2), nx: tone(1), py: tone(1), ny: tone(sh0 * 0.7), pz: tone(sh0), nz: tone(sh0) };
+    const face = (w, h) => {
+      const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(lift, lift, lift), toneMapped: false, vertexColors: true });
       if (grain) { m.map = grain.clone(); m.map.repeat.set(w / tile, h / tile); m.map.needsUpdate = true; }
       return m;
     };
     const { width: W, height: H, depth: D } = st;
-    const geo = new THREE.BoxGeometry(W, H, D);
-    // the sides darken towards the bottom; the top and the underside stay even
+    const bevel = Math.min(st.bevel || 0, W / 2, H / 2, D / 2);
+    const geo = bevel > 0 ? new RoundedBoxGeometry(W, H, D, 5, bevel) : new THREE.BoxGeometry(W, H, D);
     const pos = geo.attributes.position, nor = geo.attributes.normal, col = new Float32Array(pos.count * 3);
-    const low = (1 - Math.min(0.9, st.falloff || 0)) ** 2.2;
-    for (let i = 0; i < pos.count; i++) col.fill(Math.abs(nor.getY(i)) < 0.5 && pos.getY(i) < 0 ? low : 1, i * 3, i * 3 + 3);
+    const low = (1 - Math.min(0.9, st.falloff || 0)) ** 2.2, v = new THREE.Color();
+    for (let i = 0; i < pos.count; i++) {
+      const nx = nor.getX(i), ny = nor.getY(i), nz = nor.getZ(i);
+      v.setRGB(0, 0, 0);
+      for (const [n, a, bq] of [[nx, tones.px, tones.nx], [ny, tones.py, tones.ny], [nz, tones.pz, tones.nz]]) { const t = n > 0 ? a : bq, w = n * n; v.r += t.r * w; v.g += t.g * w; v.b += t.b * w; }
+      // the sides darken towards the bottom; the top and the underside stay even
+      const down = (1 - ny * ny) * (0.5 - pos.getY(i) / H);
+      v.multiplyScalar(1 + (low - 1) * Math.max(0, Math.min(1, down)));
+      col[i * 3] = v.r; col[i * 3 + 1] = v.g; col[i * 3 + 2] = v.b;
+    }
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    const box = new THREE.Mesh(geo, [face((1 + sh0) / 2, D, H), face(1, D, H), face(1, W, D), face(sh0 * 0.7, W, D), face(sh0, W, H), face(sh0, W, H)]);
+    const box = new THREE.Mesh(geo, [face(D, H), face(D, H), face(W, D), face(W, D), face(W, H), face(W, H)]);
     box.position.set(b.x, top - st.height / 2, cz);
     box.castShadow = st.type === 'plinth'; // a shelf throws no shadow down the wall: the light is all around
     stageGroup.add(box);
@@ -969,6 +982,7 @@ const stageDims = [
   fStage.addBinding(S.scene.stage, 'offsetZ', { label: 'Shift back/front', min: -1, max: 1, step: 0.005 }),
   fStage.addBinding(S.scene.stage, 'color', { label: 'Colour', view: 'color' }),
   fStage.addBinding(S.scene.stage, 'shade', { label: 'Side shade', min: 0.2, max: 1, step: 0.01 }),
+  fStage.addBinding(S.scene.stage, 'bevel', { label: 'Round edges', min: 0, max: 0.08, step: 0.001 }),
   fStage.addBinding(S.scene.stage, 'falloff', { label: 'Darker to bottom', min: 0, max: 0.6, step: 0.01 }),
   fStage.addBinding(S.scene.stage, 'texture', { label: 'Surface', options: { 'Flat paint': '', 'Matte plaster': 'stucco' } }),
   fStage.addBinding(S.scene.stage, 'textureAmount', { label: 'Grain', min: 0, max: 3, step: 0.05 }),

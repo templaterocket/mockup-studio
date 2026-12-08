@@ -45,7 +45,7 @@ can be passed via `--config preset.json`. In the browser the same API lives at `
   - scene.stage.texture / textureAmount / textureScale / falloff: a fine surface grain on the
     stage ('' = flat paint, 'stucco' = matte painted plaster, public/textures/stucco.jpg, Poly
     Haven "White Stucco", CC0). Only the picture's light and dark is used, so the colour stays
-    yours. falloff darkens the sides towards the bottom. Panel: Thing → Stage.
+    yours. falloff darkens the sides towards the bottom. scene.stage.bevel rounds the edges (a radius). Panel: Thing → Stage.
   - scene.shadow: strength, softness, azimuth, elevation, contact, occlusion. Soft shadows of
     the device on the stage and of both on the studio floor and wall; azimuth / elevation aim
     the shadow light. contact = the tight dark seam right under the device's foot; occlusion =
