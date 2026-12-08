@@ -11,7 +11,7 @@
   },
   "shots": [
     {
-      "preset": "hero-low-plinth",
+      "preset": "front-shelf",
       "duration": 3.6,
       "screen": {
         "video": "~/Downloads/Home.mov",
@@ -21,17 +21,19 @@
       "powerOn": 1.3,
       "from": {
         "azimuth": 34,
+        "elevation": -20,
         "distance": 0.88,
+        "focal": 24,
+        "panX": 0,
         "panY": 0.04
       },
       "to": {
         "azimuth": 29,
+        "elevation": -18,
         "distance": 0.78,
+        "focal": 24,
+        "panX": 0,
         "panY": 0.04
-      },
-      "transition": {
-        "type": "crossfade",
-        "duration": 0.5
       }
     },
     {
@@ -41,23 +43,31 @@
         "video": "~/Downloads/Screen Recording 2026-12-07 at 14.24.09.mov",
         "in": 4.6,
         "out": 7.8
-      },
-      "transition": {
-        "type": "crossfade",
-        "duration": 0.5
       }
     },
     {
-      "preset": "three-quarter-plinth",
+      "preset": "front-shelf",
       "duration": 3.2,
       "screen": {
         "video": "~/Downloads/Screen Recording 2026-12-07 at 14.26.01.mov",
         "in": 0.9,
         "out": 4.1
       },
-      "transition": {
-        "type": "crossfade",
-        "duration": 0.5
+      "from": {
+        "azimuth": 24,
+        "elevation": 4,
+        "distance": 3.1,
+        "focal": 50,
+        "panX": 0,
+        "panY": -0.16
+      },
+      "to": {
+        "azimuth": 18,
+        "elevation": 3,
+        "distance": 2.8,
+        "focal": 50,
+        "panX": 0,
+        "panY": -0.15
       }
     },
     {
