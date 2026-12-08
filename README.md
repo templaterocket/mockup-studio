@@ -46,6 +46,8 @@ can be passed via `--config preset.json`. In the browser the same API lives at `
     stage ('' = flat paint, 'stucco' = matte painted plaster, public/textures/stucco.jpg, Poly
     Haven "White Stucco", CC0). Only the picture's light and dark is used, so the colour stays
     yours. falloff darkens the sides towards the bottom. scene.stage.bevel rounds the edges (a radius). Panel: Thing → Stage.
+  - scene.studio.glow: above 0 the wall falls into shade upwards; below 0 (down to -1) it is
+    the other way round, lightest at the top and a little darker at the device's level.
   - Metal grain: a device in src/devices.js can set aluminium.grain ('aluminium' =
     public/textures/aluminium.jpg, ambientCG "Metal 050 A", CC0), grainAmount and grainScale.
     The grain is laid on by position, so the model needs no UVs; it varies how matte and how

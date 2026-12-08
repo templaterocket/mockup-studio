@@ -602,7 +602,10 @@ function cycMaterial(sd, vFloor, vWall, v0, vUnit, ao = 0) {
     fragmentShader: `varying vec2 vUv; uniform vec3 cWall, cFloor; uniform vec4 vv; uniform float glow, side, ao;
       void main(){
         float v = vUv.y, h = (v - vv.z) / vv.w;
-        vec3 wall = cWall * mix(1.0, 0.58, clamp(smoothstep(-0.4, 3.0, h) * glow, 0.0, 1.0));
+        // glow > 0: the wall falls into shade upwards. glow < 0: the other way, the wall is
+        // lightest at the top (cWall) and a little darker down at the device
+        float up = smoothstep(-0.4, 3.0, h);
+        vec3 wall = cWall * (glow >= 0.0 ? mix(1.0, 0.58, clamp(up * glow, 0.0, 1.0)) : mix(1.0 + 0.42 * max(glow, -1.0), 1.0, smoothstep(-0.3, 1.6, h)));
         vec3 c = mix(cFloor, wall, smoothstep(vv.x, vv.y, v));
         float x = (vUv.x - 0.5) * 44.0 / 2.2;
         c *= 1.0 + 0.2 * side * x / (1.0 + abs(x));
@@ -1124,7 +1127,7 @@ const plainColors = [fBg.addBinding(S.scene, 'bgTop', { label: 'Top', view: 'col
 // studio: a seamless backdrop in one colour; a picture or video can hang on its back wall
 const studioCtl = [
   fBg.addBinding(S.scene.studio, 'color', { label: 'Colour', view: 'color' }),
-  fBg.addBinding(S.scene.studio, 'glow', { label: 'Shade upwards', min: 0, max: 2, step: 0.01 }),
+  fBg.addBinding(S.scene.studio, 'glow', { label: 'Shade upwards (− = lighter at top)', min: -1, max: 2, step: 0.01 }),
   fBg.addBinding(S.scene.studio, 'lightX', { label: 'Light from side', min: -1, max: 1, step: 0.01 }),
   fBg.addBinding(S.scene.studio, 'wall', { label: 'Wall distance', min: 0.3, max: 8, step: 0.01 }),
   fBg.addButton({ title: 'Wall picture / video…' }).on('click', () => wallInput.click()),

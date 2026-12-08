@@ -17,7 +17,7 @@ export const STAGE_DEFAULTS = {
 const SHADOW = { strength: 0.22, softness: 1.3, azimuth: -10, elevation: 80, contact: 0.6, occlusion: 0.5 };
 const LIGHT = { hdri: 'softbox', envIntensity: 1, envRotation: 0, keyLight: 0.35, rim: { power: 2.2, x: 0.45, y: 0.3, z: 0.8 } };
 // looking up at the display: a bright wall, a white plinth with a mid-grey side
-const HIGH_KEY = { studio: { on: true, color: '#e6f3fb', glow: 1, lightX: 0.55, wall: 2.4 }, stage: { color: '#fdfeff', shade: 0.62 } };
+const HIGH_KEY = { studio: { on: true, color: '#e6f3fb', glow: -0.45, lightX: 0.55, wall: 2.4 }, stage: { color: '#fdfeff', shade: 0.62 } };
 // frontal on a shelf: a greyer wall, an off-white shelf with a dark front edge
 const LOW_KEY = { studio: { on: true, color: '#c7d2d9', glow: 0.8, lightX: 0.6, wall: 2.4 }, stage: { color: '#dde8ef', shade: 0.38 } };
 
