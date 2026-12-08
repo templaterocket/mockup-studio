@@ -42,7 +42,11 @@ const DEFAULTS = {
     keyLight: 1.2, exposure: 1, tone: 'None', grain: 1.5,
     // stage: what the device stands on. plinth = a box pedestal, shelf = a long slab fixed to
     // the back wall (height = its thickness). The device snaps onto the top surface.
-    stage: { type: 'none', width: 1.15, depth: 0.75, height: 1.4, offsetZ: 0, color: '#f7fbff', shade: 0.62 },
+    stage: { type: 'none', width: 1.15, depth: 0.75, height: 1.4, offsetZ: 0, color: '#f7fbff', shade: 0.62, texture: '', textureAmount: 1, textureScale: 0.5, falloff: 0 },
+    // stage.texture: a fine surface grain from public/textures/<name>.jpg ('' = flat paint,
+    // 'stucco' = matte painted plaster). Only its light and dark is used, so the colour stays
+    // yours. textureAmount = how strong, textureScale = the size of one tile. falloff = how
+    // much the sides darken towards the bottom, as on a real block lit from above.
     // studio: a seamless backdrop (floor curving up into a back wall) in one colour with a
     // soft light gradient. wall = distance from the device to the back wall; wallImage puts
     // a picture or video (loadWall) on the wall, imageWidth wide, shifted up by imageY
@@ -147,6 +151,34 @@ function loadHdri(name) {
   }
   return null;
 }
+// Surface grain for the stage: a photo's light and dark around its own average, so it only
+// modulates the paint. Cached per name and amount; null while the picture loads.
+const grains = {};
+function loadGrain(name, amount) {
+  const key = name + ':' + amount, h = grains[key];
+  if (h?.isTexture) return h;
+  if (h === undefined) {
+    hdriPending++;
+    grains[key] = new THREE.ImageLoader().loadAsync(`/textures/${name}.jpg`).then((img) => {
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+      const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0);
+      const d = g.getImageData(0, 0, c.width, c.height), px = d.data;
+      let mean = 0;
+      for (let i = 0; i < px.length; i += 4) mean += px[i] * 0.3 + px[i + 1] * 0.59 + px[i + 2] * 0.11;
+      mean /= px.length / 4;
+      for (let i = 0; i < px.length; i += 4) {
+        const n = (px[i] * 0.3 + px[i + 1] * 0.59 + px[i + 2] * 0.11) / mean;
+        px[i] = px[i + 1] = px[i + 2] = Math.max(0, Math.min(255, GRAIN_MEAN * 255 * (1 + (n - 1) * 2.2 * amount)));
+      }
+      g.putImageData(d, 0, 0);
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+      t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
+      grains[key] = t;
+    }, (e) => { console.warn('no texture', name, e); grains[key] = false; }).finally(() => { hdriPending--; stageKey = ''; applyAll(); });
+  }
+  return null;
+}
+const GRAIN_MEAN = 0.92; // the grain's average, below white so its light specks have room
 function buildEnv() {
   const usePhoto = S.scene.photoOn && photoTex;
   const k = (S.scene.meshOn ? S.scene.mesh.join() + S.scene.meshReflect : usePhoto ? '' : S.scene.bgTop + S.scene.bgBottom + S.scene.meshReflect) + (usePhoto ? photoId + ':' + S.scene.photoReflect : '');
@@ -528,12 +560,13 @@ function applyStage() {
   const rim = S.scene.rim;
   rimLight.intensity = deviceBase ? rim.power : 0;
   if (deviceBase) rimLight.position.set(deviceBase.x + rim.x, deviceBase.y + rim.y, deviceBase.z - deviceBase.d / 2 - rim.z);
-  const k = JSON.stringify([st, sd, sh, studioOn, loadedDevice, sd.wallImage && wallTex ? wallAspect : 0]);
+  const grain = st.type !== 'none' && st.texture && st.textureAmount > 0 ? loadGrain(st.texture, st.textureAmount) : null;
+  const k = JSON.stringify([st, sd, sh, studioOn, loadedDevice, sd.wallImage && wallTex ? wallAspect : 0, !!grain]);
   if (k === stageKey) return;
   stageKey = k;
   for (const o of [...stageGroup.children]) {
     stageGroup.remove(o); o.geometry?.dispose();
-    for (const m of [o.material].flat()) if (m && m !== wallMat) { if (m.map && m.map !== wallTex) m.map.dispose(); m.dispose(); }
+    for (const m of [o.material].flat()) if (m && m !== wallMat) { if (m.map && m.map !== wallTex) m.map.dispose(); /* grain clones share the cached picture */ m.dispose(); }
   }
   const on = (st.type !== 'none' || studioOn) && !!deviceBase;
   shadowLight.castShadow = on && sh.strength > 0;
@@ -549,8 +582,20 @@ function applyStage() {
     // towards the key light (left) stays light. Faces: +x, -x, +y, -y, +z, -z.
     const c = new THREE.Color(st.color), sh0 = st.shade ?? 0.62, cool = new THREE.Color(0.9, 0.965, 1);
     // shade is how light the face looks (0.6 = 60% as bright on screen), hence the power
-    const face = (k) => new THREE.MeshBasicMaterial({ color: k >= 1 ? c.clone() : c.clone().multiply(cool).multiplyScalar((k / 0.965) ** 2.2), toneMapped: false });
-    const box = new THREE.Mesh(new THREE.BoxGeometry(st.width, st.height, st.depth), [face((1 + sh0) / 2), face(1), face(1), face(sh0 * 0.7), face(sh0), face(sh0)]);
+    const lift = grain ? 1 / GRAIN_MEAN ** 2.2 : 1, tile = Math.max(0.05, st.textureScale || 0.5);
+    const face = (k, w, h) => {
+      const m = new THREE.MeshBasicMaterial({ color: (k >= 1 ? c.clone() : c.clone().multiply(cool).multiplyScalar((k / 0.965) ** 2.2)).multiplyScalar(lift), toneMapped: false, vertexColors: true });
+      if (grain) { m.map = grain.clone(); m.map.repeat.set(w / tile, h / tile); m.map.needsUpdate = true; }
+      return m;
+    };
+    const { width: W, height: H, depth: D } = st;
+    const geo = new THREE.BoxGeometry(W, H, D);
+    // the sides darken towards the bottom; the top and the underside stay even
+    const pos = geo.attributes.position, nor = geo.attributes.normal, col = new Float32Array(pos.count * 3);
+    const low = (1 - Math.min(0.9, st.falloff || 0)) ** 2.2;
+    for (let i = 0; i < pos.count; i++) col.fill(Math.abs(nor.getY(i)) < 0.5 && pos.getY(i) < 0 ? low : 1, i * 3, i * 3 + 3);
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const box = new THREE.Mesh(geo, [face((1 + sh0) / 2, D, H), face(1, D, H), face(1, W, D), face(sh0 * 0.7, W, D), face(sh0, W, H), face(sh0, W, H)]);
     box.position.set(b.x, top - st.height / 2, cz);
     box.castShadow = st.type === 'plinth'; // a shelf throws no shadow down the wall: the light is all around
     stageGroup.add(box);
@@ -924,6 +969,10 @@ const stageDims = [
   fStage.addBinding(S.scene.stage, 'offsetZ', { label: 'Shift back/front', min: -1, max: 1, step: 0.005 }),
   fStage.addBinding(S.scene.stage, 'color', { label: 'Colour', view: 'color' }),
   fStage.addBinding(S.scene.stage, 'shade', { label: 'Side shade', min: 0.2, max: 1, step: 0.01 }),
+  fStage.addBinding(S.scene.stage, 'falloff', { label: 'Darker to bottom', min: 0, max: 0.6, step: 0.01 }),
+  fStage.addBinding(S.scene.stage, 'texture', { label: 'Surface', options: { 'Flat paint': '', 'Matte plaster': 'stucco' } }),
+  fStage.addBinding(S.scene.stage, 'textureAmount', { label: 'Grain', min: 0, max: 3, step: 0.05 }),
+  fStage.addBinding(S.scene.stage, 'textureScale', { label: 'Grain size', min: 0.1, max: 2, step: 0.01 }),
 ];
 const fShadow = fStage.addFolder({ title: 'Shadows' });
 fShadow.addBinding(S.scene.shadow, 'strength', { label: 'Strength', min: 0, max: 1, step: 0.01 });

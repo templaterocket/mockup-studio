@@ -5,7 +5,7 @@
 export const STAGE_DEFAULTS = {
   none: {},
   // a white box pedestal: the device stands in the middle of its top
-  plinth: { width: 1.15, depth: 0.75, height: 1.4, offsetZ: 0, shade: 0.62 },
+  plinth: { width: 1.15, depth: 0.75, height: 1.4, offsetZ: 0, shade: 0.62, texture: 'stucco', textureAmount: 1.4, textureScale: 0.5, falloff: 0.2 },
   // a long slab fixed to the back wall; `height` is its thickness, the front edge is in frame
   shelf: { width: 14, depth: 0.62, height: 0.09, offsetZ: -0.08, shade: 0.42 },
 };

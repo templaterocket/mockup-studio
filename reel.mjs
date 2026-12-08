@@ -128,7 +128,7 @@ for (const [i, s] of shots.entries()) {
   if (wallFrames) deep(st, { scene: { studio: { on: true, wallImage: true } } });
   await page.evaluate((x) => window.mockup.setState(x), st);
   await page.evaluate(() => window.mockup.settled());
-  const ease = EASE[s.ease || 'out'] || EASE.out;
+  const ease = EASE[s.ease || cfg.ease || 'out'] || EASE.out;
   const bright = st.screen.brightness ?? 1, blur = st.screen.blur ?? 0;
   const idx = stillsDir ? [0, s.n - 1] : [...Array(s.n).keys()];
   for (const f of idx) {
